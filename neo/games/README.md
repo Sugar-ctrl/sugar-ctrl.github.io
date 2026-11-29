@@ -88,7 +88,7 @@ games/mygame/
 
 - `getState()` 返回的对象里 `game` 字段必须是游戏 id，读档时靠它找游戏。
 - `setState(state)` 负责恢复状态并重新渲染。
-- `canSave()` 可选，例如国际象棋升变中返回 `false`。
+- `canSave()` 可选，例如国际象棋升变中返回 `false`。它只用于临时状态；整个游戏是否支持存档由注册清单的 `saveable` 字段决定（默认 `true`，设为 `false` 时隐藏保存入口）。
 - 游戏内部逻辑不要依赖全局变量，状态放在 `init` 的闭包里。
 - 公共工具在 `window.GameCommon`：`drawCrossLines`、`addAxisLabels`、`renderLog`。
 

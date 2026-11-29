@@ -30,7 +30,9 @@ QileDLC.registerPack({
   id: 'world_chess',
   name: '世界象棋',
   icon: '🌍',
+  saveable: false,
   base: 'dlc/world_chess',
+  common: ['shared/common.js'],
   games: [
     { id: 'world_shogi', name: '日本将棋', icon: '🎴', sub: '9×9 · 二步/打步诘', dir: 'games/world_shogi', entry: 'main.js', style: 'shared/style.css' },
     { id: 'world_janggi', name: '朝鲜将棋', icon: '🇰🇷', sub: '10×9 · 马象互换', dir: 'games/world_janggi', entry: 'main.js', style: 'shared/style.css' },

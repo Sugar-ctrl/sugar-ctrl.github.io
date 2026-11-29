@@ -53,7 +53,13 @@
 
   window.QileRegistry = {
     base: [],
-    registerBase(list){ this.base.push.apply(this.base, list); }
+    /* 基础游戏默认支持存档；可在清单里写 saveable: false 关闭 */
+    registerBase(list){
+      (Array.isArray(list) ? list : []).forEach(g => {
+        if (g && g.saveable === undefined) g.saveable = true;
+      });
+      this.base.push.apply(this.base, list);
+    }
   };
 
   window.QileDLC = {
@@ -81,6 +87,7 @@
         script: meta.script || null,
         style: meta.style || null,
         dir: meta.dir || null,
+        saveable: meta.saveable !== false,
         packId: row.packId || null
       };
       this.list.push(entry);
@@ -100,10 +107,30 @@
         icon: meta.icon || '✨',
         base: meta.base || null,
         files: meta.files || null,
+        saveable: meta.saveable !== false,
+        common: [],
+        commonLoaded: false,
         games: [],
         assetUrls: {},
         blobUrls: []
       };
+
+      /* 包内公共脚本：首次加载本包任一游戏前由 app.js 执行 */
+      const commons = Array.isArray(meta.common) ? meta.common : (meta.common ? [meta.common] : []);
+      pack.common = commons.map(item => {
+        const raw = typeof item === 'string' ? item : (item && (item.script || item.path || item.src));
+        if (!raw) return null;
+        const rel = normalizeRel(raw);
+        const absolute = isAbsoluteUrl(raw);
+        let url = null;
+        let text = null;
+        if (pack.files) text = fileText(pack, rel);
+        if (pack.base) url = absolute ? raw : joinUrl(pack.base, rel);
+        else if (absolute) url = raw;
+        if (text == null && !url) return null;
+        return { rel, url, text };
+      }).filter(Boolean);
+
       this.packs.push(pack);
 
       const games = Array.isArray(meta.games) ? meta.games : [];
@@ -131,6 +158,7 @@
           packId: pack.id,
           dir, entry, style,
           scriptRel, styleRel,
+          saveable: g.saveable === undefined ? pack.saveable : !!g.saveable,
           loader: g.loader || null,
           script: g.script || null,
           noStyle: style === null || style === false || style === '',

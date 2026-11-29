@@ -19,6 +19,9 @@ dlc/
   manifest.js            预置 DLC 清单（经典脚本，可选）
   my-pack/
     dlc.json             包元信息 + 游戏列表
+    shared/
+      common.js          包级公共脚本（可选）
+      style.css          包级公共样式（可选）
     game-a/
       main.js
       style.css
@@ -35,6 +38,7 @@ dlc/
   "id": "my-pack",
   "name": "我的 DLC",
   "icon": "🧩",
+  "common": ["shared/common.js"],
   "games": [
     {
       "id": "game_a",
@@ -61,6 +65,8 @@ dlc/
 字段说明：
 
 - `id`：DLC 包 id，必须唯一。
+- `common`：可选，包级公共脚本数组，相对 DLC 包根目录。首次进入本包任一游戏前按顺序执行一次，之后不再重复执行。
+- `saveable`：可选，包内游戏默认是否支持存档，默认 `true`。设为 `false` 时平台隐藏保存按钮，并拒绝读取该游戏的存档；`games[].saveable` 可以按游戏单独覆盖。
 - `games[].id`：游戏 id，全平台必须唯一，路由是 `#/dlc_<id>`。
 - `dir`：游戏目录，相对 DLC 包根目录；缺省等于游戏 `id`。
 - `entry`：入口脚本，默认 `main.js`。
@@ -82,6 +88,58 @@ dlc/
   window.__games['game_a'] = { init };
 })();
 ```
+
+## 包级公共脚本
+
+多个游戏共用的工具函数不要复制到每个 `main.js`，放到包的 `common` 里：
+
+```json
+{
+  "id": "my-pack",
+  "common": ["shared/common.js"],
+  "games": [
+    { "id": "game_a", "dir": "game-a" }
+  ]
+}
+```
+
+```js
+/* shared/common.js：经典脚本，挂在自定义命名空间上 */
+(function(){
+  window.MyPackCommon = window.MyPackCommon || {};
+  window.MyPackCommon.cloneBoard = function(board){ /* ... */ };
+})();
+```
+
+平台在**首次加载本包任一游戏前**执行这些脚本，顺序与数组一致，之后不会重复执行：
+
+- HTTP 模式：用 `<script src>` 加载 `dlc/my-pack/shared/common.js`。
+- `.qdlc` 模式：从包内文本内联执行。
+
+注意：
+
+- `common` 里的脚本只执行一次，重复进入游戏不会重跑；游戏自身的 `init` 仍会每次调用。
+- 公共脚本没有独立的 DOM 容器，不要依赖 `container`；只放纯函数、常量或全局命名空间。
+- 建议使用包专属命名空间（如 `window.MyPackCommon`）。如果要写入 `window.GameCommon`，先判断同名函数是否已存在，避免覆盖平台或其他 DLC 的实现。
+- 公共样式可以直接由各游戏 `style` 指向同一个文件（如 `shared/style.css`），平台会去重，不会重复注入。
+
+## 存档支持
+
+`saveable` 是声明式开关，默认 `true`：
+
+```json
+{
+  "id": "my-pack",
+  "saveable": false,
+  "games": [
+    { "id": "game_a" }
+  ]
+}
+```
+
+- `saveable: false`：平台不显示保存按钮，也拒绝读取该游戏的存档。适合没有实现 `getState` / `setState` 的游戏。
+- 包级 `saveable` 作为默认值，`games[].saveable` 可以按游戏单独覆盖。
+- 游戏实例的 `canSave()` 只用于**临时状态**（例如升变中），不要用它声明“整个游戏不支持存档”。
 
 ## 方式一：服务器加载（HTTP，无需打包）
 
@@ -137,6 +195,8 @@ node tools/unpack-dlc.js dist/my-pack.qdlc
 ### 内嵌资源
 
 - 游戏 JS/CSS 直接内嵌执行/注入。
+- `common` 列出的公共脚本也会内嵌，并在首次进入本包任一游戏前执行一次。
+- `saveable` 会随包保留，解包后仍写回 `dlc.json`。
 - CSS 里的相对 `url(...)` 会自动解析成包内资源的 `blob:` 地址；包内 CSS 请直接用 `url(...)`，不要用 `@import`。
 - JS 里用 `QileDLC.asset(container.dataset.packId, 'assets/icon.png')` 获取资源 URL。
 - 平台会过滤 DLC CSS 中可能污染壳的全局选择器（`body`、`.entry`、`.panel` 等）。
@@ -151,6 +211,8 @@ QileDLC.registerPack({
   name: '我的 DLC',
   icon: '🧩',
   base: 'dlc/my-pack',   // 目录存在时可直接用；单文件分发用 .qdlc
+  saveable: true,        // 可选：整个包默认是否支持存档
+  common: ['shared/common.js'],
   games: [
     { id: 'game_a', name: '游戏 A', dir: 'game-a' }
   ]

@@ -1,6 +1,6 @@
 /* 世界象棋 DLC · 日本将棋 */
 (function(){
-  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.GameCommon;
+  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.WorldChessCommon;
 
   function initShogi(container) {
     const ROWS = 9, COLS = 9;
@@ -196,7 +196,7 @@
     });
 
     render();
-    return { canSave: () => false };
+    return null;
   }
 
   window.__games = window.__games || {};

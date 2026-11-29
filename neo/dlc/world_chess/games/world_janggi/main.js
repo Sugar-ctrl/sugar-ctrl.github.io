@@ -1,6 +1,6 @@
 /* 世界象棋 DLC · 朝鲜将棋 */
 (function(){
-  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.GameCommon;
+  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.WorldChessCommon;
 
   function initJanggi(container) {
     const ROWS = 10, COLS = 9;
@@ -220,7 +220,7 @@
     });
 
     render();
-    return { canSave: () => false };
+    return null;
   }
 
   window.__games = window.__games || {};

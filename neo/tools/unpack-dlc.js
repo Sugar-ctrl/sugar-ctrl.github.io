@@ -52,6 +52,8 @@ function main(){
     icon: pack.icon || '✨',
     games: pack.games
   };
+  if (Array.isArray(pack.common) && pack.common.length) meta.common = pack.common;
+  if (pack.saveable !== undefined) meta.saveable = pack.saveable;
   fs.writeFileSync(path.join(outDir, 'dlc.json'), JSON.stringify(meta, null, 2) + '\n');
 
   let count = 0;

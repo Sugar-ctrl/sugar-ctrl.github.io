@@ -1,6 +1,6 @@
 /* 世界象棋 DLC · 柬埔寨象棋 */
 (function(){
-  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.GameCommon;
+  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.WorldChessCommon;
 
   function initCambodia(container) {
     return makeGridVariant(container, {

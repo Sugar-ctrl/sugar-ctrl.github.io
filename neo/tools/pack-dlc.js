@@ -10,6 +10,7 @@
  *   "id": "world-chess",
  *   "name": "世界象棋",
  *   "icon": "🌍",
+ *   "common": ["shared/common.js"],
  *   "games": [
  *     {"id": "world_shogi", "name": "日本将棋", "icon": "🎴", "sub": "9×9"}
  *   ]
@@ -98,15 +99,27 @@ function main(){
     });
   });
 
+  const common = (Array.isArray(meta.common) ? meta.common : (meta.common ? [meta.common] : []))
+    .map(c => typeof c === 'string' ? norm(c) : c)
+    .filter(Boolean);
+
   const pack = {
     format: 'qdlc',
     version: 1,
     id,
     name: meta.name || id,
     icon: meta.icon || '✨',
+    saveable: meta.saveable !== false,
+    common,
     games,
     files
   };
+
+  const missingCommon = common.filter(c => typeof c === 'string' && !files[c]);
+  if (missingCommon.length) {
+    console.warn('警告：以下公共脚本不存在：');
+    missingCommon.forEach(c => console.warn('  ' + c));
+  }
 
   const missing = games.filter(g => !files[norm(g.dir + '/' + g.entry)]);
   if (missing.length) {

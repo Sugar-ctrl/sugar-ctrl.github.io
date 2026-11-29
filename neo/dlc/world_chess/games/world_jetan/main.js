@@ -1,6 +1,6 @@
 /* 世界象棋 DLC · 西藏象棋 */
 (function(){
-  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.GameCommon;
+  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.WorldChessCommon;
 
   function initJetan(container) {
     const ROWS = 10, COLS = 10;
@@ -69,7 +69,7 @@
       restart: () => { init(); render(); }
     });
     render();
-    return { canSave: () => false };
+    return null;
   }
 
   window.__games = window.__games || {};

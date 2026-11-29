@@ -1,6 +1,6 @@
 /* 世界象棋 DLC · 埃塞俄比亚象棋 */
 (function(){
-  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.GameCommon;
+  const { cloneBoard, renderLog, layout, bindActions, renderCrossBoard, renderGridBoard, makeGridVariant } = window.WorldChessCommon;
 
   function initSenterej(container) {
     const ROWS = 8, COLS = 8;
@@ -106,7 +106,7 @@
     });
 
     render();
-    return { canSave: () => false };
+    return null;
   }
 
   window.__games = window.__games || {};

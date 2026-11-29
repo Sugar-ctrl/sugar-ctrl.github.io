@@ -14,6 +14,7 @@
   const bgmBtn = document.getElementById('bgmBtn');
 
   let currentRouteId = null;
+  let currentGame = null;
   let currentInstance = null;
   let loadToken = 0;
   let loading = false;
@@ -62,6 +63,30 @@
     s.textContent = code;
     document.body.appendChild(s);
     loadedScripts.add(key);
+  }
+
+  /* 首次进入包内游戏前执行包级公共脚本（同步注册，异步加载） */
+  async function ensurePackCommon(pack){
+    if (!pack || !Array.isArray(pack.common) || !pack.common.length) return;
+    if (pack.commonLoaded) return;
+    if (!pack.commonPromise) {
+      pack.commonPromise = (async () => {
+        for (const c of pack.common) {
+          if (c.text != null) {
+            runInlineScript(c.text, 'vfs-common:' + pack.id + ':' + c.rel);
+          } else if (c.url) {
+            await loadScript(c.url);
+          }
+        }
+        pack.commonLoaded = true;
+      })();
+    }
+    try {
+      await pack.commonPromise;
+    } catch (err) {
+      pack.commonPromise = null;
+      throw err;
+    }
   }
 
   function scriptPath(g){
@@ -148,6 +173,7 @@
     loadToken++;
     loading = false;
     currentRouteId = null;
+    currentGame = null;
     currentInstance = null;
     hall.style.display = 'flex';
     container.innerHTML = '';
@@ -159,10 +185,11 @@
     closeDropdowns();
   }
 
-  function showGame(isDlc){
+  function showGame(g){
     hall.style.display = 'none';
     homeBtn.style.display = 'inline-block';
-    saveDropdown.style.display = isDlc ? 'none' : 'inline-block';
+    const saveable = !g || g.saveable !== false;
+    saveDropdown.style.display = saveable ? 'inline-block' : 'none';
     loadDropdown.style.display = 'none';
     closeDropdowns();
   }
@@ -172,6 +199,7 @@
     const token = ++loadToken;
     loading = true;
     currentRouteId = g.id;
+    currentGame = g;
     currentInstance = null;
     container.innerHTML = '';
     renderEntries();
@@ -196,6 +224,7 @@
     const token = ++loadToken;
     loading = true;
     currentRouteId = 'dlc_' + g.id;
+    currentGame = g;
     currentInstance = null;
     container.innerHTML = '';
     renderEntries();
@@ -203,6 +232,8 @@
     try {
       const pack = g.packId ? DLC.getPack(g.packId) : null;
       const packName = pack ? pack.name : 'DLC';
+
+      if (pack) await ensurePackCommon(pack);
 
       if (g.styleText != null) {
         const css = DLC.resolveCssUrls(g.packId, g.styleRel, g.styleText);
@@ -254,14 +285,14 @@
         goHome();
         return;
       }
-      showGame(true);
+      showGame(g);
       await loadDlcGame(g);
       return;
     }
 
     const g = findBase(id);
     if (!id || !g) { showHall(); return; }
-    showGame(false);
+    showGame(g);
     await loadBaseGame(g);
   }
 
@@ -429,6 +460,7 @@
   /* ---------- 存档/读档 ---------- */
   function canSaveCurrent(){
     if (!currentInstance || typeof currentInstance.getState !== 'function') return false;
+    if (currentGame && currentGame.saveable === false) return false;
     if (typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) return false;
     return true;
   }
@@ -457,6 +489,8 @@
     const isDlc = !!findDlc(raw);
     const base = findBase(raw);
     if (!base && !isDlc) { alert('未知的游戏类型：' + state.game); return; }
+    const game = isDlc ? findDlc(raw) : base;
+    if (game && game.saveable === false) { alert('该游戏不支持存档'); return; }
 
     const routeId = isDlc ? 'dlc_' + raw : raw;
     if (currentRouteId !== routeId) location.hash = '/' + routeId;
@@ -473,6 +507,11 @@
 
   document.getElementById('saveBtn').onclick = (e) => {
     e.stopPropagation();
+    if (currentGame && currentGame.saveable === false) {
+      alert('该游戏不支持存档');
+      saveDropdown.classList.remove('open');
+      return;
+    }
     if (currentInstance && typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) {
       alert('当前状态无法保存（如升变中），请先完成升变');
       saveDropdown.classList.remove('open');
