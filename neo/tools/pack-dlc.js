@@ -18,6 +18,7 @@
  *
  * 游戏目录默认取 games[].dir，缺省等于 games[].id；
  * 入口默认 main.js，样式默认 style.css。
+ * games[] 里写 frame 的外链游戏不会打包脚本，也不检查入口文件。
  * 目录下所有文件都会被打进包内，文本按 UTF-8 存储，二进制按 base64 存储。
  */
 const fs = require('fs');
@@ -121,7 +122,7 @@ function main(){
     missingCommon.forEach(c => console.warn('  ' + c));
   }
 
-  const missing = games.filter(g => !files[norm(g.dir + '/' + g.entry)]);
+  const missing = games.filter(g => !(g.frame || g.iframe) && !files[norm(g.dir + '/' + g.entry)]);
   if (missing.length) {
     console.warn('警告：以下游戏缺少入口脚本：');
     missing.forEach(g => console.warn('  ' + g.id + ' -> ' + norm(g.dir + '/' + g.entry)));

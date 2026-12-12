@@ -24,6 +24,18 @@
  * });
  *
  * 不预置也可以在大厅点击“导入 DLC”，选择 .qdlc / .html / .js 文件。
+ *
+ * 也可以直接注册 iframe 外链游戏（游戏页顶部会出现“新标签页”按钮）：
+ * QileDLC.registerPack({
+ *   id: 'dsice',
+ *   name: 'DSICE',
+ *   icon: '🧪',
+ *   games: [
+ *     { id: 'dsice_app', name: 'DSICE', icon: '🧪', sub: '外链', frame: 'https://example.com/' }
+ *   ]
+ * });
+ * frame 也可写成对象：{ src, title, allow, sandbox, referrerpolicy }。
+ * iframe 游戏默认 saveable:false（无法读取 getState/setState）。
  */
 
 QileDLC.registerPack({
@@ -48,5 +60,27 @@ QileDLC.registerPack({
     { id: 'world_arabic', name: '阿拉伯象棋', icon: '🇸🇦', sub: '8×8 · 王直线', dir: 'games/world_arabic', entry: 'main.js', style: 'shared/style.css' },
     { id: 'world_turkish', name: '土耳其象棋', icon: '🇹🇷', sub: '8×8 · 兵无升变', dir: 'games/world_turkish', entry: 'main.js', style: 'shared/style.css' },
     { id: 'world_shatranj', name: '波斯象棋', icon: '🇮🇷', sub: '8×8 · 兵升士', dir: 'games/world_shatranj', entry: 'main.js', style: 'shared/style.css' }
+  ]
+});
+
+/* MPX 外链 DLC：以 iframe 载入 e.qlwq.xyz/export */
+QileDLC.registerPack({
+  id: 'mpx',
+  name: '像素倍增',
+  icon: '🔲',
+  saveable: false,
+  games: [
+    { id: 'mpx_app', name: '像素方块的硬核对战', icon: '⚔️', sub: '不可操作，看谁能赢 · e.qlwq.xyz/export', frame: 'https://e.qlwq.xyz/export' }
+  ]
+});
+
+/* DSICE 外链 DLC：以 iframe 载入 dsice.qlwq.xyz */
+QileDLC.registerPack({
+  id: 'dsice',
+  name: 'DSICE',
+  icon: '🧊',
+  saveable: false,
+  games: [
+    { id: 'dsice_app', name: 'Pixel Runner', icon: '🧊', sub: '沙海最后一枚冰 · dsice.qlwq.xyz', frame: 'https://dsice.qlwq.xyz/' }
   ]
 });

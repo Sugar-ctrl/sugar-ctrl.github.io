@@ -27,6 +27,22 @@
     return /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(String(p || ''));
   }
 
+  /* iframe 外链游戏：字符串或 { src, title, allow, sandbox, referrerpolicy } */
+  function normalizeFrame(meta){
+    if (!meta) return null;
+    if (typeof meta === 'string') return { src: meta, title: '', allow: '', sandbox: null, referrerpolicy: '' };
+    if (typeof meta === 'object' && meta.src) {
+      return {
+        src: String(meta.src),
+        title: meta.title || '',
+        allow: meta.allow || '',
+        sandbox: meta.sandbox == null ? null : String(meta.sandbox),
+        referrerpolicy: meta.referrerpolicy || meta.referrerPolicy || ''
+      };
+    }
+    return null;
+  }
+
   function mimeByExt(p){
     const m = /\.([a-z0-9]+)$/i.exec(p || '');
     return (m && MIME['.' + m[1].toLowerCase()]) || 'application/octet-stream';
@@ -78,6 +94,7 @@
         return;
       }
       const row = this.currentRow || this.rows[0];
+      const frame = normalizeFrame(meta.frame || meta.iframe);
       const entry = {
         id: meta.id,
         name: meta.name || meta.id,
@@ -87,7 +104,8 @@
         script: meta.script || null,
         style: meta.style || null,
         dir: meta.dir || null,
-        saveable: meta.saveable !== false,
+        frame: frame,
+        saveable: meta.saveable === undefined ? !frame : meta.saveable !== false,
         packId: row.packId || null
       };
       this.list.push(entry);
@@ -143,7 +161,8 @@
         const dir = normalizeRel(g.dir || g.id);
         const entry = g.entry || 'main.js';
         const style = g.style === undefined ? 'style.css' : g.style;
-        const rawScript = g.script || (dir ? dir + '/' + entry : entry);
+        const frame = normalizeFrame(g.frame || g.iframe);
+        const rawScript = g.script || (frame ? null : (dir ? dir + '/' + entry : entry));
         const rawStyle = style ? (style.indexOf('/') >= 0 ? style : (dir ? dir + '/' + style : style)) : null;
         const scriptRel = rawScript ? normalizeRel(rawScript) : null;
         const styleRel = rawStyle ? normalizeRel(rawStyle) : null;
@@ -158,9 +177,10 @@
           packId: pack.id,
           dir, entry, style,
           scriptRel, styleRel,
-          saveable: g.saveable === undefined ? pack.saveable : !!g.saveable,
+          saveable: g.saveable === undefined ? (frame ? false : pack.saveable) : !!g.saveable,
           loader: g.loader || null,
           script: g.script || null,
+          frame: frame,
           noStyle: style === null || style === false || style === '',
           scriptUrl: null,
           styleUrl: null,

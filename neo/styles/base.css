@@ -6,6 +6,7 @@ body{background:#f7f5f0;color:#3a3226;min-height:100vh;display:flex;justify-cont
 .logo{font-size:1.7rem;font-weight:800;color:#8b6b3d;letter-spacing:3px}
 .btn{background:#fff;border:1px solid #d9c8a9;color:#6b5636;padding:8px 20px;border-radius:40px;cursor:pointer;font-size:.9rem;transition:.2s;box-shadow:0 2px 6px rgba(150,130,90,.1)}
 .btn:hover{background:#f0e6d2}
+a.btn{text-decoration:none;display:inline-block;text-align:center}
 .btn.primary{background:#8b6b3d;color:#fff;border-color:#8b6b3d}
 .btn.primary:hover{background:#7a5c2e}
 .hall{display:flex;flex-direction:column;gap:14px}
@@ -79,3 +80,6 @@ body{background:#f7f5f0;color:#3a3226;min-height:100vh;display:flex;justify-cont
 /* DLC 提示条 */
 .loading-tip{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#8b6b3d;color:#fff;padding:10px 24px;border-radius:40px;font-size:.9rem;z-index:9999;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;transition:.3s;pointer-events:none}
 .loading-tip.show{opacity:1}
+/* iframe 外链游戏 */
+.frame-page{display:flex;flex-direction:column;gap:12px}
+.frame-view{width:100%;height:calc(100vh - 132px);height:calc(100dvh - 132px);min-height:420px;border:1px solid #ede3d0;border-radius:22px;background:#fff;box-shadow:0 6px 20px rgba(150,130,90,.08);display:block}

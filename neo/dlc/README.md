@@ -72,6 +72,7 @@ dlc/
 - `entry`：入口脚本，默认 `main.js`。
 - `style`：样式文件，默认 `style.css`；设为 `null` 表示不要样式。
 - `loader`：可选。如果脚本不挂 `window.__games[id]`，而是提供全局初始化函数，就写函数名。
+- `frame`：可选。iframe 外链游戏地址，字符串或 `{ src, title, allow, sandbox, referrerpolicy }`。声明后不再加载该游戏的 `script`/`style`，而是用 `<iframe>` 打开目标页面；游戏页顶部会显示“新标签页”按钮。iframe 游戏默认 `saveable: false`。
 
 游戏入口脚本和基础游戏写法一致，最后挂到 `window.__games[<id>]`：
 
@@ -122,6 +123,27 @@ dlc/
 - 公共脚本没有独立的 DOM 容器，不要依赖 `container`；只放纯函数、常量或全局命名空间。
 - 建议使用包专属命名空间（如 `window.MyPackCommon`）。如果要写入 `window.GameCommon`，先判断同名函数是否已存在，避免覆盖平台或其他 DLC 的实现。
 - 公共样式可以直接由各游戏 `style` 指向同一个文件（如 `shared/style.css`），平台会去重，不会重复注入。
+
+## iframe 外链游戏
+
+如果游戏本身就是一个独立站点，可以直接注册成 iframe：
+
+```json
+{
+  "id": "dsice",
+  "name": "DSICE",
+  "icon": "🧪",
+  "games": [
+    { "id": "dsice_app", "name": "DSICE", "icon": "🧪", "sub": "外链", "frame": "https://dsice.qlwq.xyz/" }
+  ]
+}
+```
+
+- `frame` 为字符串时直接作为 iframe 的 `src`；对象形式可写 `{ "src": "...", "title": "...", "allow": "...", "sandbox": "...", "referrerpolicy": "..." }`。
+- 声明 `frame` 后不会再加载该游戏的 `script`/`style`，`dir`/`entry` 可以省略。
+- iframe 游戏默认 `saveable: false`，进入游戏后不显示保存按钮，也不会接受该游戏的存档读取。
+- 进入游戏后顶部会多出“↗ 新标签页”按钮，在新标签页打开同一地址；目标站点禁止被 iframe 嵌入时可以拿它兜底。
+- 当前 `dlc/manifest.js` 里的 `dsice` 包就是该写法的示例。
 
 ## 存档支持
 

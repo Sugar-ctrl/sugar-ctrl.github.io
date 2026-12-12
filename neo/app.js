@@ -6,6 +6,7 @@
   const hall = document.getElementById('hall');
   const container = document.getElementById('gameContainer');
   const homeBtn = document.getElementById('homeBtn');
+  const openFrameBtn = document.getElementById('openFrameBtn');
   const saveDropdown = document.getElementById('saveDropdown');
   const loadDropdown = document.getElementById('loadDropdown');
   const entriesBox = document.getElementById('entries');
@@ -178,6 +179,7 @@
     hall.style.display = 'flex';
     container.innerHTML = '';
     homeBtn.style.display = 'none';
+    if (openFrameBtn) openFrameBtn.style.display = 'none';
     saveDropdown.style.display = 'none';
     loadDropdown.style.display = 'inline-block';
     renderEntries();
@@ -188,9 +190,21 @@
   function showGame(g){
     hall.style.display = 'none';
     homeBtn.style.display = 'inline-block';
-    const saveable = !g || g.saveable !== false;
+    const frame = g && g.frame;
+    const saveable = !g || (g.saveable !== false && !frame);
     saveDropdown.style.display = saveable ? 'inline-block' : 'none';
     loadDropdown.style.display = 'none';
+    if (openFrameBtn) {
+      if (frame) {
+        openFrameBtn.style.display = 'inline-block';
+        openFrameBtn.href = frame.src;
+        openFrameBtn.title = '在新标签页打开：' + frame.src;
+      } else {
+        openFrameBtn.style.display = 'none';
+        openFrameBtn.removeAttribute('href');
+        openFrameBtn.removeAttribute('title');
+      }
+    }
     closeDropdowns();
   }
 
@@ -272,6 +286,37 @@
     }
   }
 
+  /* ---------- iframe 外链游戏 ---------- */
+  function mountFrameGame(g, routeId){
+    const token = ++loadToken;
+    loading = false;
+    currentRouteId = routeId;
+    currentGame = g;
+    currentInstance = null;
+    container.innerHTML = '';
+    renderEntries();
+    renderDlcRows();
+    if (token !== loadToken) return;
+
+    const frame = g.frame;
+    const wrap = document.createElement('div');
+    wrap.className = 'frame-page active';
+
+    const iframe = document.createElement('iframe');
+    iframe.className = 'frame-view';
+    iframe.src = frame.src;
+    iframe.title = frame.title || g.name || 'DLC';
+    iframe.setAttribute('allowfullscreen', '');
+    if (frame.allow) iframe.setAttribute('allow', frame.allow);
+    if (frame.sandbox != null) iframe.setAttribute('sandbox', frame.sandbox);
+    if (frame.referrerpolicy) iframe.setAttribute('referrerpolicy', frame.referrerpolicy);
+    wrap.appendChild(iframe);
+
+    container.dataset.gameId = g.id;
+    container.dataset.packId = g.packId || '';
+    container.appendChild(wrap);
+  }
+
   async function route(){
     const id = getRoute();
 
@@ -286,6 +331,7 @@
         return;
       }
       showGame(g);
+      if (g.frame) { mountFrameGame(g, 'dlc_' + g.id); return; }
       await loadDlcGame(g);
       return;
     }
@@ -293,6 +339,7 @@
     const g = findBase(id);
     if (!id || !g) { showHall(); return; }
     showGame(g);
+    if (g.frame) { mountFrameGame(g, g.id); return; }
     await loadBaseGame(g);
   }
 
