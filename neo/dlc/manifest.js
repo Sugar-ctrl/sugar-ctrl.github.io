@@ -70,7 +70,7 @@ QileDLC.registerPack({
   icon: '🔲',
   saveable: false,
   games: [
-    { id: 'mpx_app', name: '像素方块的硬核对战', icon: '⚔️', sub: '不可操作，看谁能赢 · e.qlwq.xyz/export', frame: 'https://e.qlwq.xyz/export' }
+    { id: 'mpx_app', name: '像素方块的硬核对战', icon: '⚔️', sub: '不可操作，看谁能赢 · e.qlwq.xyz/export/', frame: 'https://e.qlwq.xyz/export/' }
   ]
 });
 
@@ -81,6 +81,7 @@ QileDLC.registerPack({
   icon: '🧊',
   saveable: false,
   games: [
-    { id: 'dsice_app', name: 'Pixel Runner', icon: '🧊', sub: '沙海最后一枚冰 · dsice.qlwq.xyz', frame: 'https://dsice.qlwq.xyz/' }
+    { id: 'dsice_app', name: 'Pixel Runner', icon: '🧊', sub: '沙海最后一枚冰 · dsice.qlwq.xyz/dsice/', frame: 'https://dsice.qlwq.xyz/dsice/' },
+    { id: 'pucky_app', name: '酒鬼女神的酒诡', icon: '🍷', sub: '万魔殿夜酌 · dsice.qlwq.xyz/pukey-goddess/', frame: 'https://dsice.qlwq.xyz/pukey-goddess/' }
   ]
 });
