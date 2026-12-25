@@ -1,0 +1,19 @@
+{
+  "id": "frame_demo",
+  "name": "Frame 存档演示",
+  "icon": "🧪",
+  "saveable": false,
+  "games": [
+    {
+      "id": "frame_demo_game",
+      "name": "Frame 计数器",
+      "icon": "🔢",
+      "sub": "iframe + postMessage 存档桥最小示例",
+      "frame": {
+        "src": "dlc/frame_demo/game.html",
+        "title": "Frame 计数器（支持壳存档）"
+      },
+      "saveable": true
+    }
+  ]
+}

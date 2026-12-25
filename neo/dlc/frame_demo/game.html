@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frame 计数器（存档桥最小示例）</title>
+<style>
+  body{margin:0;padding:24px;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;background:#faf7ef;color:#3d352a}
+  .card{max-width:420px;margin:0 auto;background:#fff;border:1px solid #ede3d0;border-radius:18px;padding:22px;box-shadow:0 6px 20px rgba(150,130,90,.08)}
+  h1{font-size:18px;margin:0 0 6px}
+  p{font-size:13px;line-height:1.6;color:#7a6f5d;margin:0 0 18px}
+  .count{font-size:56px;font-weight:700;text-align:center;margin:10px 0 18px;color:#b4532a}
+  .row{display:flex;gap:10px;justify-content:center}
+  button{border:0;border-radius:12px;padding:10px 18px;font-size:15px;cursor:pointer;background:#b4532a;color:#fff}
+  button.ghost{background:#f1e7d4;color:#5c4a34}
+  #tip{margin-top:16px;font-size:12px;text-align:center;color:#8a7d68}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🔢 Frame 计数器</h1>
+  <p>这是一个通过 iframe 载入的最小 DLC 示例。页面本身没有存档逻辑，只把计数器状态通过 postMessage 存档桥交给外层壳。</p>
+  <div class="count" id="count">0</div>
+  <div class="row">
+    <button id="inc">+1</button>
+    <button id="dec" class="ghost">-1</button>
+    <button id="reset" class="ghost">重置</button>
+  </div>
+  <div id="tip">点击外层顶部的“保存棋局”后刷新或换局，再用“读取棋局”恢复计数。</div>
+</div>
+<script src="../../frame-bridge-client.js"></script>
+<script>
+(function(){
+  let state = { count: 0 };
+  const countEl = document.getElementById('count');
+
+  function render(){
+    countEl.textContent = String(state.count);
+  }
+
+  document.getElementById('inc').onclick = () => { state.count++; render(); };
+  document.getElementById('dec').onclick = () => { state.count--; render(); };
+  document.getElementById('reset').onclick = () => { state = { count: 0 }; render(); };
+
+  render();
+
+  window.QlwqFrameBridge.attach({
+    getState(){
+      return { count: state.count };
+    },
+    setState(saved){
+      const count = saved && Number(saved.count);
+      state = { count: Number.isFinite(count) ? count : 0 };
+      render();
+    },
+    canSave(){
+      return true;
+    }
+  });
+})();
+</script>
+</body>
+</html>
