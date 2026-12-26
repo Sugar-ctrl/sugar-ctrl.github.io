@@ -1,6 +1,7 @@
 {
   "headers": [
-    { "source": "/delete_cache.html", "headers": [{ "key": "Clear-Site-Data", "value": "\"cache\"" }]},
-    { "source": "/*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }] }
+    { "source": "/delete_cache.html", "headers": [{ "key": "Clear-Site-Data", "value": "\"cache\"" }] },
+    { "source": "/*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }] },
+    { "source": "/api/*", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ]
 }
