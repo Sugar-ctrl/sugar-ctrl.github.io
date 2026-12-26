@@ -1,18 +1,24 @@
 import { getStore } from '@edgeone/pages-blob';
-import { STORE_NAME } from '../lib/cloud-save/config.js';
+import { resolveStoreName } from '../lib/cloud-save/config.js';
 import { handleCloudSaveAdminRequest } from '../lib/cloud-save/admin-app.js';
 import { errorResponse } from '../lib/cloud-save/http.js';
 
-let store = null;
+const stores = new Map();
 
-function getCloudStore() {
-  if (!store) store = getStore({ name: STORE_NAME, consistency: 'strong' });
+function getCloudStore(env) {
+  const name = resolveStoreName(env);
+  let store = stores.get(name);
+  if (!store) {
+    store = getStore({ name, consistency: 'strong' });
+    stores.set(name, store);
+  }
   return store;
 }
 
 export async function onRequest(context) {
+  const env = context.env || {};
   try {
-    return await handleCloudSaveAdminRequest(context, { store: getCloudStore() });
+    return await handleCloudSaveAdminRequest(context, { store: getCloudStore(env) });
   } catch (error) {
     return errorResponse(error, {
       env: {},

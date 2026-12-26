@@ -13,7 +13,7 @@ const ENV = {
 const MINUTE = 60 * 1000;
 const START = Date.parse('2026-12-26T10:36:00+08:00');
 
-function createClient() {
+function createClient(env = ENV) {
   const store = new MemoryStore();
   const nowRef = { value: START };
   const options = { store, now: () => nowRef.value };
@@ -29,7 +29,7 @@ function createClient() {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     });
-    const response = await handleCloudSaveRequest({ request, env: ENV, uuid: 'test' }, options);
+    const response = await handleCloudSaveRequest({ request, env, uuid: 'test' }, options);
     let data = null;
     if ((response.headers.get('content-type') || '').includes('application/json')) {
       data = await response.json();
@@ -46,7 +46,7 @@ function createClient() {
       headers,
       body: JSON.stringify({ action, ...payload })
     });
-    const response = await handleCloudSaveAdminRequest({ request, env: ENV, uuid: 'admin-test' }, options);
+    const response = await handleCloudSaveAdminRequest({ request, env, uuid: 'admin-test' }, options);
     return { response, data: await response.json() };
   }
 
@@ -190,4 +190,27 @@ test('local development origin must be explicitly configured', async () => {
   assert.equal(allowed.response.headers.get('access-control-allow-origin'), 'http://localhost:8000');
   const other = await api('OPTIONS', '/api/cloud-save/auth/login', { origin: 'http://localhost:8001' });
   assert.equal(other.response.status, 403);
+});
+
+test('preview custom domain origin can be explicitly allowlisted', async () => {
+  const defaultClient = createClient();
+  const denied = await defaultClient.api('OPTIONS', '/api/cloud-save/auth/login', {
+    origin: 'https://qlwq7.qlwq.xyz'
+  });
+  assert.equal(denied.response.status, 403);
+
+  const previewClient = createClient({
+    QLWQ_ADMIN_MUL: '7',
+    QLWQ_ADMIN_ADD: '2',
+    QLWQ_CLOUD_ALLOWED_ORIGINS: 'https://qlwq7.qlwq.xyz'
+  });
+  const preflight = await previewClient.api('OPTIONS', '/api/cloud-save/auth/login', {
+    origin: 'https://qlwq7.qlwq.xyz'
+  });
+  assert.equal(preflight.response.status, 204);
+  assert.equal(
+    preflight.response.headers.get('access-control-allow-origin'),
+    'https://qlwq7.qlwq.xyz'
+  );
+  assert.equal(preflight.response.headers.get('access-control-allow-credentials'), 'true');
 });

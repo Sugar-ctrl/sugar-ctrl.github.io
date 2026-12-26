@@ -3,7 +3,7 @@
 基于 EdgeOne Makers 的 Cloud Functions（Node.js）和 Blob 存储，为棋类游戏提供手动云存档。
 `neo` 与根目录壳均已接入；两者共用同一套函数和浏览器端脚本。
 
-> 状态：代码和本地测试已完成，待部署到 `e.qlwq.xyz` 后做线上验证。
+> 状态：代码和本地测试已完成，待部署到 `e.qlwq.xyz`（生产）和 `qlwq7.qlwq.xyz`（预览）后做线上验证。
 
 ## 已确定的产品范围
 
@@ -26,7 +26,7 @@ https://e.qlwq.xyz/api/cloud-save/*
   │  认证、参数校验、版本冲突检查
   ▼
 @edgeone/pages-blob
-  └─ 命名空间 qlwq-cloud-save
+  └─ 命名空间 qlwq-cloud-save（可用 QLWQ_CLOUD_STORE_NAME 覆盖）
        ├─ v1/users/<username>.json
        ├─ v1/login-guards/<username>.json
        ├─ v1/sessions/<sha256(令牌)>.json
@@ -35,9 +35,10 @@ https://e.qlwq.xyz/api/cloud-save/*
        └─ v1/admin/used/<分钟>/<sha256(动态码)>
 ```
 
-- API 统一部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用。
-- 登录态使用 e.qlwq.xyz 上的 `HttpOnly; Secure; SameSite=Lax` Cookie，不把会话令牌写入 `localStorage`。
-- 三个域名同属 `qlwq.xyz`，浏览器按“同站”处理，因此可以共用同一个 API 域名上的 Cookie。
+- 生产 API 部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用；预览域名 `qlwq7.qlwq.xyz` 调用自身同源的 `/api/cloud-save`。
+- 登录态使用 API 所在域名上的 `HttpOnly; Secure; SameSite=Lax` Cookie（`Path=/api/cloud-save`），不把会话令牌写入 `localStorage`。
+- 三个站点域名同属 `qlwq.xyz`，浏览器按“同站”处理，因此可以共用同一个 API 域名上的 Cookie。
+- 预览环境可通过 `QLWQ_CLOUD_STORE_NAME` 使用独立 Blob 命名空间，避免与同项目的生产数据混用。
 - CORS 只允许白名单中的来源，并允许携带 Cookie；不使用通配符。
 - 所有用于修改数据的请求都需要携带自定义请求头 `X-QLWQ-CSRF: 1`；带 `Origin` 的请求必须命中来源白名单。
 - 不依赖数据库，账号、会话和存档都在 Blob 中，读取统一使用 `consistency: 'strong'`。
@@ -138,6 +139,7 @@ https://e.qlwq.xyz/api/cloud-save/*
 - 请求期间禁用重复提交；网络失败、会话过期、云端不可用显示错误并提供重试。
 - `file://` 下 `QlwqCloudSave.isEnabled()` 为 `false`，云端菜单项会隐藏，离线单文件运行不受影响。
 - 根壳中原本不支持存档的 iframe 游戏仍然不显示任何保存入口；`neo` 中支持 frame 存档的游戏走现有的 frame 存档桥。
+- 脚本默认按访问域名选择 API：`qlwq7.qlwq.xyz` 使用同源 `/api/cloud-save`，其他域名使用 `https://e.qlwq.xyz/api/cloud-save`；同源相对路径也视为启用云存档。
 - 本地调试可在加载 `cloud-save.js` 之前设置 `window.QLWQ_CLOUD_API = 'http://localhost:.../api/cloud-save'`，并在服务端环境变量 `QLWQ_CLOUD_ALLOWED_ORIGINS` 中加入对应来源。
 
 ## 管理员鉴权（仅定制动态码）
@@ -210,10 +212,28 @@ node tools/cloud-save-admin.js delete alice          # 删除账号、存档、�
   - `cloud-functions/api/cloud-save-admin.js` → `/api/cloud-save-admin`
   - `cloud-functions/lib/` 下文件不导出 Handler，只作为辅助模块。
 - `edgeone.json` 在原有 `/*` 缓存规则之后增加 `/api/*` 的 `Cache-Control: no-store`；API 代码自身也会设置 `no-store`，部署后仍需用 `curl -I` 验证最终响应头没有被全局规则覆盖。
-- 生产 CORS 白名单内置 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`；本地开发来源通过 `QLWQ_CLOUD_ALLOWED_ORIGINS`（逗号分隔）追加，不配置时不放行 localhost。
-- 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`；只配在生产环境中，不提交仓库。用户登录和云存档 API 不依赖这两个变量，但未配置时管理接口不可用。
+- 生产 CORS 白名单内置 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`；本地开发和预览域名通过 `QLWQ_CLOUD_ALLOWED_ORIGINS`（逗号分隔）追加，不配置时不放行 localhost 或 `https://qlwq7.qlwq.xyz`。
+- 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`；只配在需要的环境中，不提交仓库。用户登录和云存档 API 不依赖这两个变量，但未配置时管理接口不可用。
+- `QLWQ_CLOUD_STORE_NAME` 可选，默认 `qlwq-cloud-save`；名称需匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,62}`，不合法时 API 返回 `503 store_misconfigured`。同一 EdgeOne 项目的 Preview 与 Production 默认共享 Blob，预览若需隔离可配置为 `qlwq-cloud-save-preview`（首次调用自动创建命名空间）。
 - 通过 Git 仓库触发 EdgeOne 构建；直接上传静态文件不会安装 npm 依赖。
-- Blob 命名空间 `qlwq-cloud-save` 在首次调用 `getStore({ name, consistency: 'strong' })` 时自动创建。
+- 默认 Blob 命名空间 `qlwq-cloud-save` 在首次调用 `getStore({ name, consistency: 'strong' })` 时自动创建。
+
+### 预览环境（`qlwq7.qlwq.xyz`）
+
+1. 推送 `qlwq-7.0` 分支到 GitHub；在现有项目的 **项目设置 → 环境管理 → 预览** 开启自动部署，或使用部署钩子触发该分支部署。
+2. 构建配置：根目录 `./`、输出目录 `/`、构建命令留空、安装命令 `npm install`，Node.js 20.x 或 22.x。
+3. 在 **预览** 环境变量中配置：
+   - `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`
+   - `QLWQ_CLOUD_ALLOWED_ORIGINS=https://qlwq7.qlwq.xyz`
+   - 可选 `QLWQ_CLOUD_STORE_NAME=qlwq-cloud-save-preview`
+4. 修改环境变量后重新部署；Preview 环境关联所有未分配到其他环境的非生产分支，域名始终指向该环境最新的成功部署。
+5. **域名管理 → 添加自定义域名** 输入 `qlwq7.qlwq.xyz`，完成归属验证后在 DNS 服务商为 `qlwq7` 添加控制台给出的 CNAME；编辑该域名并把关联环境设为 **预览**，申请/配置 HTTPS 证书并开启强制 HTTPS。
+6. 管理工具调用预览接口时覆盖管理地址：
+
+```bash
+QLWQ_CLOUD_ADMIN_URL=https://qlwq7.qlwq.xyz/api/cloud-save-admin \
+node tools/cloud-save-admin.js list
+```
 
 ### 部署后验证
 
@@ -232,7 +252,7 @@ npm install            # 只需要安装 @edgeone/pages-blob
 npm run test:cloud-save
 ```
 
-测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、存档版本冲突/大小/槽位校验、管理接口来源限制和用户 API 的 CORS/CSRF/Cookie 行为。
+测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口来源限制和用户 API 的 CORS/CSRF/Cookie 行为。
 
 ## 已知边界
 

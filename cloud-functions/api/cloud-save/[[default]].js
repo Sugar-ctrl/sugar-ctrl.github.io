@@ -1,12 +1,17 @@
 import { getStore } from '@edgeone/pages-blob';
-import { STORE_NAME, isAllowedOrigin } from '../../lib/cloud-save/config.js';
+import { isAllowedOrigin, resolveStoreName } from '../../lib/cloud-save/config.js';
 import { handleCloudSaveRequest } from '../../lib/cloud-save/app.js';
 import { errorResponse } from '../../lib/cloud-save/http.js';
 
-let store = null;
+const stores = new Map();
 
-function getCloudStore() {
-  if (!store) store = getStore({ name: STORE_NAME, consistency: 'strong' });
+function getCloudStore(env) {
+  const name = resolveStoreName(env);
+  let store = stores.get(name);
+  if (!store) {
+    store = getStore({ name, consistency: 'strong' });
+    stores.set(name, store);
+  }
   return store;
 }
 
@@ -15,7 +20,7 @@ export async function onRequest(context) {
   const env = context.env || {};
   const origin = request.headers.get('origin') || '';
   try {
-    return await handleCloudSaveRequest(context, { store: getCloudStore() });
+    return await handleCloudSaveRequest(context, { store: getCloudStore(env) });
   } catch (error) {
     /* 仅 store 初始化等函数外层异常会到达这里，请求处理内部已自行返回错误响应 */
     return errorResponse(error, {
