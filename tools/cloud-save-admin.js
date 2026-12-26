@@ -7,7 +7,7 @@ const path = require('node:path');
 const readline = require('node:readline/promises');
 const { randomBytes } = require('node:crypto');
 
-const DEFAULT_URL = 'https://e.qlwq.xyz/api/cloud-save-admin';
+const DEFAULT_URL = 'https://qlwq7.qlwq.xyz/api/cloud-save-admin';
 const TOKEN_FILE = path.join(os.homedir(), '.qlwq-cloud-admin-token.json');
 
 function usage() {

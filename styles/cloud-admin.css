@@ -1,0 +1,80 @@
+/* 云存档管理页面（cloud-admin.html） */
+[hidden]{display:none!important}
+.admin-app{max-width:1040px}
+.admin-topbar{gap:12px}
+.admin-top-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.admin-token-status{font-size:.78rem;color:#8f7d61;background:#fff;border:1px solid #e7dac4;border-radius:40px;padding:6px 12px;white-space:nowrap}
+.admin-token-status.expiring{color:#b43b2f;border-color:#e5beb8;background:#fff8f6}
+.admin-api-hint{font-size:.74rem;color:#a89878;margin-top:-8px;word-break:break-all}
+.admin-login{max-width:480px;margin:24px auto 0;display:flex;flex-direction:column;gap:10px}
+.admin-login[hidden],.admin-main[hidden]{display:none}
+.admin-main{display:flex;flex-direction:column;gap:16px}
+.admin-muted{font-size:.8rem;line-height:1.7;color:#8f7d61;margin:0}
+.admin-login-form{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:6px}
+.admin-code-field{flex:1 1 150px;margin:0}
+.admin-code-field input{font-size:1.3rem;letter-spacing:6px;text-align:center;font-weight:700}
+.admin-login-note{margin-top:2px;font-size:.74rem}
+.admin-field{display:block;margin:0}
+.admin-field span{display:block;margin-bottom:4px;color:#7a6649;font-size:.8rem;font-weight:700}
+.admin-field input{width:100%;border:1px solid #d9c8a9;border-radius:11px;padding:10px 12px;background:#fff;color:#3a3226;font-size:.92rem;outline:none;font-family:inherit}
+.admin-field input:focus{border-color:#b38f5d;box-shadow:0 0 0 3px rgba(179,143,93,.16)}
+.admin-btn{border:1px solid #d9c8a9;background:#fff;color:#6b5636;border-radius:10px;padding:9px 15px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;transition:.15s;white-space:nowrap}
+.admin-btn:hover{background:#f5ecdc}
+.admin-btn:disabled{opacity:.55;cursor:not-allowed}
+.admin-btn.primary{background:#8b6b3d;border-color:#8b6b3d;color:#fff}
+.admin-btn.primary:hover{background:#7a5c2e}
+.admin-btn.danger{color:#b43b2f;border-color:#e5beb8;background:#fff8f6}
+.admin-btn.danger:hover{background:#fff0ed}
+.admin-btn.small{padding:5px 10px;font-size:.76rem;border-radius:8px}
+.admin-link-btn{border:none;background:transparent;color:#a16a3b;font-size:.78rem;cursor:pointer;padding:3px 4px;text-decoration:underline;font-family:inherit}
+.admin-link-btn:hover{color:#7b4a23}
+.admin-error{color:#b43b2f;background:#fff2ef;border:1px solid #f2c9c1;border-radius:10px;padding:8px 10px;margin:8px 0 0;font-size:.82rem;line-height:1.5;word-break:break-word}
+.admin-error[hidden]{display:none}
+.admin-banner{border-radius:12px;padding:10px 12px;font-size:.85rem;line-height:1.6;border:1px solid transparent;word-break:break-word}
+.admin-banner[hidden]{display:none}
+.admin-banner.success{color:#3f6b3f;background:#f0f7ec;border-color:#cfe1c7}
+.admin-banner.error{color:#b43b2f;background:#fff2ef;border-color:#f2c9c1}
+.admin-banner.info{color:#6b5636;background:#f7f1e7;border-color:#ece0cc}
+.admin-create{display:flex;flex-direction:column;gap:10px}
+.admin-create-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.admin-create-form .admin-field{flex:1 1 220px}
+.admin-result{border-color:#cfe1c7;background:#f7fbf4;display:flex;flex-direction:column;gap:8px}
+.admin-result[hidden]{display:none}
+.admin-result-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.admin-result-line{font-size:.88rem;margin:0;color:#4c5a42}
+.admin-result-line strong{color:#3f6b3f}
+.admin-password-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #cfe1c7;border-radius:12px;padding:10px 12px;font-size:.8rem;color:#6b7a60}
+.admin-password-box[hidden]{display:none}
+.admin-password-box code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1rem;font-weight:700;color:#2f5a2f;word-break:break-all;flex:1 1 160px}
+.admin-users{display:flex;flex-direction:column;gap:8px}
+.admin-users-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.admin-table-wrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.admin-table{width:100%;border-collapse:collapse;font-size:.84rem;min-width:640px}
+.admin-table th{color:#a89878;font-size:.74rem;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1px solid #f0e6d6;white-space:nowrap;letter-spacing:.5px}
+.admin-table td{padding:10px;border-bottom:1px dashed #f0e6d6;color:#5c4b32;vertical-align:middle}
+.admin-table tbody tr:last-child td{border-bottom:none}
+.admin-username{font-weight:700;color:#6b5636;word-break:break-all}
+.admin-status{display:inline-block;border-radius:20px;padding:3px 9px;font-size:.74rem;font-weight:700;white-space:nowrap}
+.admin-status.normal{color:#3f6b3f;background:#f0f7ec;border:1px solid #cfe1c7}
+.admin-status.disabled{color:#8f7d61;background:#f4efe6;border:1px solid #e4d8c4}
+.admin-status.locked{color:#b43b2f;background:#fff2ef;border:1px solid #f2c9c1;margin-top:4px}
+.admin-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.admin-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.admin-empty{text-align:center;color:#a89878;font-size:.86rem;padding:22px 10px}
+.admin-empty[hidden]{display:none}
+.admin-loading{text-align:center;color:#8f7d61;font-size:.85rem;padding:22px 10px}
+.admin-modal-overlay{position:fixed;inset:0;z-index:20000;background:rgba(44,35,22,.42);display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+.admin-modal-overlay[hidden]{display:none}
+.admin-modal{width:100%;max-width:420px;background:#fffdf8;color:#3a3226;border:1px solid #e4d5bd;border-radius:18px;box-shadow:0 24px 70px rgba(60,42,18,.28);padding:20px;display:flex;flex-direction:column;gap:12px}
+.admin-modal h3{font-size:1.02rem;font-weight:800;color:#6b5636}
+.admin-modal-body{display:flex;flex-direction:column;gap:10px}
+.admin-modal-body p{margin:0;font-size:.88rem;line-height:1.7;color:#5c4b32;word-break:break-word}
+.admin-modal-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+body.admin-busy .admin-app button,body.admin-busy .admin-app input{pointer-events:none}
+body.admin-busy .admin-app button{opacity:.55}
+@media(max-width:520px){
+  .admin-topbar{align-items:flex-start}
+  .admin-login{padding:16px}
+  .admin-modal-overlay{padding:12px;align-items:flex-end}
+  .admin-modal{border-radius:16px}
+}
