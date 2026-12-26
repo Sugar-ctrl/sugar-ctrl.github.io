@@ -3,6 +3,7 @@ import {
   ADMIN_FAILURE_WINDOW_MS,
   ADMIN_LOCK_MS,
   ADMIN_MAX_FAILURES,
+  ADMIN_SESSION_TTL_MS,
   LOGIN_LOCK_MS,
   LOGIN_MAX_FAILURES,
   MAX_STATE_BYTES,
@@ -28,6 +29,7 @@ const SESSION_PREFIX = 'v1/sessions/';
 const SAVE_PREFIX = 'v1/saves/';
 const ADMIN_GUARD_KEY = 'v1/admin/guard.json';
 const ADMIN_USED_PREFIX = 'v1/admin/used/';
+const ADMIN_SESSION_PREFIX = 'v1/admin/sessions/';
 
 const userKey = username => `${USER_PREFIX}${username}.json`;
 const loginGuardKey = username => `${LOGIN_GUARD_PREFIX}${username}.json`;
@@ -35,6 +37,7 @@ const sessionKey = token => `${SESSION_PREFIX}${sha256Hex(token)}.json`;
 const saveKey = (username, slot) => `${SAVE_PREFIX}${username}/${slot}.json`;
 const userSavesPrefix = username => `${SAVE_PREFIX}${username}/`;
 const adminUsedKey = (windowMinute, code) => `${ADMIN_USED_PREFIX}${windowMinute}/${sha256Hex(code)}`;
+const adminSessionKey = token => `${ADMIN_SESSION_PREFIX}${sha256Hex(token)}.json`;
 
 function iso(ms) {
   return new Date(ms).toISOString();
@@ -383,6 +386,44 @@ export class CloudSaveService {
 
     await this.recordAdminFailure();
     throw new HttpError(403, 'invalid_admin_code', '动态码错误或已失效');
+  }
+
+  async issueAdminSession(codeRaw) {
+    await this.verifyAdminCode(codeRaw);
+    const nowMs = this.now();
+    const token = newOpaqueToken();
+    const expiresAtMs = nowMs + ADMIN_SESSION_TTL_MS;
+    await this.store.setJSON(adminSessionKey(token), {
+      v: 1,
+      createdAt: iso(nowMs),
+      expiresAt: iso(expiresAtMs)
+    });
+    return {
+      token,
+      expiresAt: iso(expiresAtMs),
+      expiresIn: Math.floor(ADMIN_SESSION_TTL_MS / 1000)
+    };
+  }
+
+  async authenticateAdmin(tokenRaw) {
+    if (typeof tokenRaw !== 'string') return null;
+    const token = tokenRaw.trim();
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
+
+    /* 凭证有效期固定为签发时间 + 10 分钟，校验时绝不刷新或延长。 */
+    const key = adminSessionKey(token);
+    const record = await this.store.get(key, { type: 'json', consistency: 'strong' });
+    if (!record || typeof record !== 'object') return null;
+    const nowMs = this.now();
+    const expiresAtMs = parseTime(record.expiresAt);
+    if (!expiresAtMs || expiresAtMs <= nowMs) {
+      try { await this.store.delete(key); } catch (err) { /* 过期凭证可以稍后清理 */ }
+      return null;
+    }
+    return {
+      expiresAt: iso(expiresAtMs),
+      expiresIn: Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000))
+    };
   }
 
   async adminListUsers() {

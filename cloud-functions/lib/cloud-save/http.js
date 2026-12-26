@@ -9,6 +9,24 @@ export function corsHeaders(origin, env) {
   };
 }
 
+export function adminCorsHeaders(origin, env) {
+  if (!origin || !isAllowedOrigin(origin, env)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Vary': 'Origin'
+  };
+}
+
+export function adminPreflightHeaders(origin, env) {
+  if (!origin || !isAllowedOrigin(origin, env)) return {};
+  return {
+    ...adminCorsHeaders(origin, env),
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-QLWQ-CSRF, X-QLWQ-Admin-Code, X-QLWQ-Admin-Token',
+    'Access-Control-Max-Age': '600'
+  };
+}
+
 export function preflightHeaders(origin, env) {
   if (!origin || !isAllowedOrigin(origin, env)) return {};
   return {
@@ -32,7 +50,7 @@ export function jsonResponse(data, status = 200, { origin = '', env = {}, header
   });
 }
 
-export function errorResponse(error, { origin = '', env = {}, requestId = '' } = {}) {
+export function errorResponse(error, { origin = '', env = {}, requestId = '', headers: extraHeaders = {} } = {}) {
   if (error instanceof HttpError) {
     const body = {
       error: error.code,
@@ -40,7 +58,7 @@ export function errorResponse(error, { origin = '', env = {}, requestId = '' } =
     };
     if (error.meta !== undefined) body.meta = error.meta;
     if (error.retryAfter) body.retryAfter = error.retryAfter;
-    const headers = {};
+    const headers = { ...extraHeaders };
     if (error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
     return jsonResponse(body, error.status, { origin, env, headers });
   }
@@ -49,7 +67,7 @@ export function errorResponse(error, { origin = '', env = {}, requestId = '' } =
   return jsonResponse({
     error: 'internal_error',
     message: '云端存档暂时不可用，请稍后再试'
-  }, 503, { origin, env });
+  }, 503, { origin, env, headers: extraHeaders });
 }
 
 export function getCookie(request, name) {
