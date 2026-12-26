@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>云存档管理 · 棋乐无穷</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/cloud-admin.css">
+</head>
+<body>
+<div class="app admin-app">
+  <div class="topbar admin-topbar">
+    <div class="logo">🛠️ 云存档管理</div>
+    <div class="admin-top-actions">
+      <span class="admin-token-status" id="tokenStatus" hidden></span>
+      <button class="btn" id="refreshBtn" type="button" hidden>刷新列表</button>
+      <button class="btn" id="logoutBtn" type="button" hidden>清除凭证</button>
+      <a class="btn" href="index.html">← 返回大厅</a>
+    </div>
+  </div>
+
+  <div class="admin-api-hint" id="apiHint"></div>
+
+  <section class="panel admin-login" id="loginPanel" hidden>
+    <h4>管理员验证</h4>
+    <p class="admin-muted">请输入当前两位动态码。验证成功后会获得 10 分钟管理凭证，过期后需要重新验证；每个动态码只能使用一次。</p>
+    <form id="loginForm" class="admin-login-form" autocomplete="off">
+      <label class="admin-field admin-code-field">
+        <span>两位动态码</span>
+        <input id="codeInput" type="text" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" placeholder="例如 07" autocomplete="one-time-code" required>
+      </label>
+      <button class="admin-btn primary" id="loginSubmit" type="submit">验证并进入</button>
+    </form>
+    <div class="admin-error" id="loginError" role="alert" hidden></div>
+    <p class="admin-muted admin-login-note">动态码按 UTC+8 的日期、小时、分钟口算，不接受已使用过的码；连续输错会暂时锁定管理操作。</p>
+  </section>
+
+  <div class="admin-main" id="mainPanel" hidden>
+    <div class="admin-banner" id="globalMessage" role="status" hidden></div>
+
+    <section class="panel admin-result" id="resultPanel" hidden>
+      <div class="admin-result-head">
+        <h4 id="resultTitle">操作成功</h4>
+        <button type="button" class="admin-link-btn" id="resultDismiss">关闭</button>
+      </div>
+      <p class="admin-result-line">账号：<strong id="resultUsername"></strong></p>
+      <div class="admin-password-box" id="resultPasswordWrap" hidden>
+        <span>新密码（只显示一次，请立即转交用户）</span>
+        <code id="resultPassword"></code>
+        <button type="button" class="admin-btn" id="copyPasswordBtn">复制密码</button>
+      </div>
+    </section>
+
+    <section class="panel admin-create">
+      <h4>创建账号</h4>
+      <form id="createForm" class="admin-create-form" autocomplete="off">
+        <label class="admin-field">
+          <span>用户名</span>
+          <input id="createUsername" type="text" maxlength="32" placeholder="小写字母、数字、_、.、-" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="admin-field">
+          <span>密码（留空则自动生成随机密码）</span>
+          <input id="createPassword" type="password" maxlength="128" placeholder="至少 8 个字符；留空自动生成" autocomplete="new-password">
+        </label>
+        <button class="admin-btn primary" id="createSubmit" type="submit">创建账号</button>
+      </form>
+      <div class="admin-error" id="createError" role="alert" hidden></div>
+      <p class="admin-muted">密码长度需为 8 到 128 字节。留空时生成的随机密码只显示一次。</p>
+    </section>
+
+    <section class="panel admin-users">
+      <div class="admin-users-head">
+        <h4>账号列表</h4>
+        <span class="admin-muted" id="userSummary"></span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>用户名</th>
+              <th>状态</th>
+              <th>创建时间</th>
+              <th>更新时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+      <div class="admin-empty" id="usersEmpty" hidden>还没有云存档账号。</div>
+    </section>
+  </div>
+</div>
+
+<div class="admin-modal-overlay" id="modalOverlay" hidden>
+  <div class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <div class="admin-modal-body">
+      <p id="modalMessage"></p>
+      <label class="admin-field" id="modalField" hidden>
+        <span id="modalFieldLabel"></span>
+        <input id="modalInput" type="password" maxlength="128" autocomplete="new-password">
+      </label>
+      <div class="admin-error" id="modalError" role="alert" hidden></div>
+    </div>
+    <div class="admin-modal-actions">
+      <button type="button" class="admin-btn" id="modalCancel">取消</button>
+      <button type="button" class="admin-btn primary" id="modalConfirm">确定</button>
+    </div>
+  </div>
+</div>
+
+<script src="cloud-admin.js"></script>
+</body>
+</html>

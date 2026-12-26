@@ -52,6 +52,7 @@ https://e.qlwq.xyz/api/cloud-save/*
 | `cloud-functions/api/cloud-save-admin.js` | 管理 API 的 Cloud Function 入口 |
 | `cloud-functions/lib/cloud-save/*.js` | 配置、HTTP/CORS、密码与动态码、Blob 业务逻辑 |
 | `cloud-save.js`、`styles/cloud-save.css` | 根壳与 `neo` 共用的浏览器端脚本和样式 |
+| `cloud-admin.html`、`cloud-admin.js`、`styles/cloud-admin.css` | 站长的云存档管理 Web 界面（静态页面，不依赖构建） |
 | `tools/cloud-save-admin.js` | 站长在本机使用的管理命令行工具 |
 | `tests/cloud-save/*.test.mjs` | 使用内存 Blob 替身的 Node 内置测试 |
 | `package.json`、`package-lock.json` | 根级依赖，仅 `@edgeone/pages-blob@0.0.21` |
@@ -185,6 +186,16 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 - 失败锁定会让攻击者可以故意输错几次，使站长在 30 分钟内无法执行管理操作（拒绝服务）。
 - 动态码通过 HTTPS 请求头发送，不会进入 URL；请通过交互输入或环境变量提供，不要写进命令参数或脚本历史。
 - 管理凭证是 256 位随机值，10 分钟内等同于管理员权限；不要写入 URL、日志或公开页面。浏览器页面若存在 XSS，凭证可能被同源脚本读取；建议只保存在内存或短时 `sessionStorage`，页面加载第三方脚本时要谨慎。
+
+### 管理 Web 界面
+
+部署后通过 `https://qlwq.xyz/cloud-admin.html`（或 `https://www.qlwq.xyz/cloud-admin.html`、`https://e.qlwq.xyz/cloud-admin.html`；预览环境为 `https://qlwq7.qlwq.xyz/cloud-admin.html`）访问。页面没有放在大厅入口中，`meta robots` 也标记为不索引。
+
+- 支持创建账号、重置密码（可留空自动生成随机密码）、禁用/启用账号、清空某账号云存档、删除账号；生成的随机密码只显示一次，并提供复制按钮。
+- 进入页面时输入当前两位动态码换取 10 分钟管理凭证；凭证只保存在内存和当前标签页的 `sessionStorage`，关闭标签页或点击“清除凭证”即失效。页面每秒显示剩余时间，到期或服务端返回 `401` 时自动回到验证界面。
+- 接口地址选择与 `cloud-save.js` 一致：`qlwq7.qlwq.xyz` 使用同源 `/api/cloud-save-admin`，其他域名使用 `https://e.qlwq.xyz/api/cloud-save-admin`。本地调试可在加载 `cloud-admin.js` 之前设置 `window.QLWQ_CLOUD_ADMIN_API`，并把本地来源加入服务端的 `QLWQ_CLOUD_ALLOWED_ORIGINS`。
+- 所有请求带 `X-QLWQ-CSRF: 1`，不使用 Cookie；页面通过 `textContent` 渲染用户名和错误信息，管理凭证不会写入 URL、日志或页面可见内容。
+- 删除、禁用、清空存档等操作会先弹出确认框；`file://` 直接打开页面时会提示无法调用管理接口。
 
 ### 管理命令行工具
 
