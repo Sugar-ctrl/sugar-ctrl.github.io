@@ -13,6 +13,15 @@
   const dlcContainer = document.getElementById('dlcContainer');
   const bgmAudio = document.getElementById('bgmAudio');
   const bgmBtn = document.getElementById('bgmBtn');
+  const saveCloudBtn = document.getElementById('saveCloud');
+  const loadCloudBtn = document.getElementById('loadCloud');
+  const cloudSave = (window.QlwqCloudSave && typeof window.QlwqCloudSave.isEnabled === 'function' && window.QlwqCloudSave.isEnabled())
+    ? window.QlwqCloudSave
+    : null;
+  if (!cloudSave) {
+    if (saveCloudBtn) saveCloudBtn.style.display = 'none';
+    if (loadCloudBtn) loadCloudBtn.style.display = 'none';
+  }
 
   let currentRouteId = null;
   let currentGame = null;
@@ -633,6 +642,30 @@
     catch (err) { alert('读取失败：' + err.message); }
     loadDropdown.classList.remove('open');
   };
+
+  async function collectCloudState(){
+    const state = currentState();
+    if (!state) {
+      alert(currentInstance ? '当前状态无法保存（如升变中）' : '当前没有正在进行的棋局');
+      return null;
+    }
+    return state;
+  }
+
+  if (cloudSave) {
+    saveCloudBtn.onclick = () => {
+      saveDropdown.classList.remove('open');
+      cloudSave.saveFlow({ getState: collectCloudState }).catch(err => {
+        if (!err || !err.cancelled) alert('云存档失败：' + (err && err.message || err));
+      });
+    };
+    loadCloudBtn.onclick = () => {
+      loadDropdown.classList.remove('open');
+      cloudSave.loadFlow({ applyState: loadState }).catch(err => {
+        if (!err || !err.cancelled) alert('云存档失败：' + (err && err.message || err));
+      });
+    };
+  }
 
   /* ---------- BGM ---------- */
   bgmBtn.onclick = function(){

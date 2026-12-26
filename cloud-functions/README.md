@@ -1,0 +1,243 @@
+# 棋乐无穷云存档（EdgeOne Functions）
+
+基于 EdgeOne Makers 的 Cloud Functions（Node.js）和 Blob 存储，为棋类游戏提供手动云存档。
+`neo` 与根目录壳均已接入；两者共用同一套函数和浏览器端脚本。
+
+> 状态：代码和本地测试已完成，待部署到 `e.qlwq.xyz` 后做线上验证。
+
+## 已确定的产品范围
+
+- 账号由站长创建，不开放注册、不提供自助找回密码；忘记密码由站长重置。
+- 用户名 + 密码登录。预计用户数小于 100。
+- 现有“保存棋局 / 读取棋局”菜单中各增加一个云端选项，不改动本地文件和浏览器存档。
+- 界面只使用一个默认槽位 `main`；后端从开始就按槽位设计，预留多槽位能力。
+- 手动上传和下载，不做自动同步。
+- 管理员鉴权只使用站长的定制动态码（见“管理员鉴权”）。
+
+## 架构
+
+```text
+浏览器（neo / 根壳）
+  │  cloud-save.js：登录、上传、读取
+  │  Cookie 只在同站请求中发送
+  ▼
+https://e.qlwq.xyz/api/cloud-save/*
+  │  Node.js Cloud Function
+  │  认证、参数校验、版本冲突检查
+  ▼
+@edgeone/pages-blob
+  └─ 命名空间 qlwq-cloud-save
+       ├─ v1/users/<username>.json
+       ├─ v1/login-guards/<username>.json
+       ├─ v1/sessions/<sha256(令牌)>.json
+       ├─ v1/saves/<username>/<slot>.json
+       ├─ v1/admin/guard.json
+       └─ v1/admin/used/<分钟>/<sha256(动态码)>
+```
+
+- API 统一部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用。
+- 登录态使用 e.qlwq.xyz 上的 `HttpOnly; Secure; SameSite=Lax` Cookie，不把会话令牌写入 `localStorage`。
+- 三个域名同属 `qlwq.xyz`，浏览器按“同站”处理，因此可以共用同一个 API 域名上的 Cookie。
+- CORS 只允许白名单中的来源，并允许携带 Cookie；不使用通配符。
+- 所有用于修改数据的请求都需要携带自定义请求头 `X-QLWQ-CSRF: 1`；带 `Origin` 的请求必须命中来源白名单。
+- 不依赖数据库，账号、会话和存档都在 Blob 中，读取统一使用 `consistency: 'strong'`。
+
+### 代码位置
+
+| 路径 | 说明 |
+| --- | --- |
+| `cloud-functions/api/cloud-save/[[default]].js` | 普通用户 API 的 Cloud Function 入口 |
+| `cloud-functions/api/cloud-save-admin.js` | 管理 API 的 Cloud Function 入口 |
+| `cloud-functions/lib/cloud-save/*.js` | 配置、HTTP/CORS、密码与动态码、Blob 业务逻辑 |
+| `cloud-save.js`、`styles/cloud-save.css` | 根壳与 `neo` 共用的浏览器端脚本和样式 |
+| `tools/cloud-save-admin.js` | 站长在本机使用的管理命令行工具 |
+| `tests/cloud-save/*.test.mjs` | 使用内存 Blob 替身的 Node 内置测试 |
+| `package.json`、`package-lock.json` | 根级依赖，仅 `@edgeone/pages-blob@0.0.21` |
+
+## 账号与会话
+
+### 用户记录
+
+```json
+{
+  "v": 1,
+  "username": "alice",
+  "passwordHash": "scrypt$...",
+  "disabled": false,
+  "sessionVersion": 1,
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+- 用户名规范化为小写后作为 Blob 键，限制为 `[a-z0-9][a-z0-9_.-]{1,31}`，创建后不允许改名。
+- 密码使用 Node 内置 `scrypt`、随机盐保存，不保存明文；密码长度限制为 8 到 128 字节。
+- 重置密码、禁用/启用账号时递增 `sessionVersion`，已有会话立即失效。
+- 登录失败使用统一错误提示；未知用户名也执行一次虚拟密码校验。
+- 登录失败计数和临时锁定单独存放在 `v1/login-guards/<username>.json`，不随登录失败回写用户记录，避免并发时覆盖刚完成的改密或禁用。
+- 同一账号 10 分钟内累计 8 次密码错误会锁定登录 5 分钟；登录成功或站长改密/禁用/启用/删除账号时清除计数。
+- 不提供默认账号。
+
+### 会话
+
+- 登录成功后生成 32 字节随机令牌，只放在 Cookie 中。
+- Blob 只保存令牌的 SHA-256 哈希、用户名、会话版本、创建时间、过期时间。
+- 默认有效期 30 天；退出时删除会话并清除 Cookie。
+- 每次请求用强一致读取校验会话、用户是否存在、是否禁用、会话版本是否一致以及是否过期。
+- Cookie 的 `Path` 限定为 `/api/cloud-save`，管理接口不使用 Cookie。
+
+## 存档 API
+
+基础路径：`/api/cloud-save`
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `POST /auth/login` | 登录并设置 Cookie |
+| `POST /auth/logout` | 退出并清除 Cookie |
+| `GET /auth/me` | 获取当前登录账号 |
+| `GET /saves` | 预留：列出当前用户各槽位元信息，当前界面不使用 |
+| `GET /saves/:slot` | 读取槽位；`?meta=1` 只返回元信息 |
+| `PUT /saves/:slot` | 上传存档，请求体 `{ "state": {...}, "baseRev": 0 }` |
+| `DELETE /saves/:slot` | 删除槽位存档 |
+
+- 槽位名限制为 `[a-z0-9_-]{1,32}`，当前界面固定使用 `main`。
+- `state` 是各游戏现有 `getState()` 返回的 JSON，服务端不解释具体棋局规则。
+- 校验 `state` 为对象且 `state.game` 为非空字符串（最长 100 字符）。
+- 单份存档序列化后上限 512 KiB；请求体上限为 576 KiB。
+- 存档记录包含 `slot`、`rev`、`updatedAt`、`size` 和 `state`。上传成功后 `rev` 加一。
+- 上传时比较 `baseRev` 与云端当前版本；不一致返回 `409` 和云端元信息（若存档已不存在，`meta` 为 `null`），由用户决定重试、覆盖或取消。
+- 所有 API 响应设置 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。
+- 日志和错误信息中不记录密码、会话令牌或棋局内容；未预期错误只输出错误码/名称和请求 ID。
+- Blob SDK 目前没有带条件的覆盖写入，所以版本冲突检查和删除不是原子事务。两台设备恰好同时提交时，仍可能后写覆盖先写；顺序提交会正常得到 `409`。
+
+### 错误约定
+
+| 状态码 | 含义 |
+| --- | --- |
+| `400` | 参数、槽位名、存档格式或 JSON 不合法 |
+| `401` | 未登录、会话过期或已失效、账号密码错误 |
+| `403` | 来源、CSRF 请求头或管理员动态码不合法 |
+| `404` | 接口不存在或管理目标账号不存在 |
+| `405` | 请求方法不支持 |
+| `409` | 存档版本冲突，响应带云端元信息 |
+| `413` | 请求体或存档超过大小限制 |
+| `429` | 登录或管理员动态码失败次数过多，带 `Retry-After` / `retryAfter` |
+| `503` | 云端存储暂时不可用，或管理员参数未配置 |
+
+## 前端
+
+共享经典脚本 `cloud-save.js` 和样式 `styles/cloud-save.css`，根壳与 `neo` 复用，不引入打包流程。
+
+- 两个壳均在“保存棋局”和“读取棋局”菜单中增加“☁️ 保存到云端 / ☁️ 从云端读取”，由各自 `index.html` 加载脚本和样式。
+- 保存流程调用壳现有的状态收集逻辑（`neo` 的 `collectCurrentState`、根壳的 `currentState`）；读取流程把云端状态交给现有的 `loadState`。
+- 未登录时先弹出登录框；只提供用户名、密码和“账号由站长开通，忘记密码请联系站长”。
+- 保存前读取云端元信息；已有存档时显示原存档的游戏和时间，再确认覆盖。
+- 遇到版本冲突时明确提示“云端存档已被其他设备更新”，由用户选择覆盖或取消。
+- 读取前显示游戏、保存时间和版本，确认后交给壳加载。
+- 弹窗显示当前账号，并提供退出登录；会话中途失效时在弹窗内重新登录后继续。
+- 请求期间禁用重复提交；网络失败、会话过期、云端不可用显示错误并提供重试。
+- `file://` 下 `QlwqCloudSave.isEnabled()` 为 `false`，云端菜单项会隐藏，离线单文件运行不受影响。
+- 根壳中原本不支持存档的 iframe 游戏仍然不显示任何保存入口；`neo` 中支持 frame 存档的游戏走现有的 frame 存档桥。
+- 本地调试可在加载 `cloud-save.js` 之前设置 `window.QLWQ_CLOUD_API = 'http://localhost:.../api/cloud-save'`，并在服务端环境变量 `QLWQ_CLOUD_ALLOWED_ORIGINS` 中加入对应来源。
+
+## 管理员鉴权（仅定制动态码）
+
+管理员操作包括：创建账号、重置密码、禁用/启用账号、清理某账号云存档、删除账号（同时清理其存档和会话）。
+
+管理接口与普通用户接口分开：
+
+- 接口：`POST https://e.qlwq.xyz/api/cloud-save-admin`
+- 请求体：`{ "action": "...", "username": "...", ... }`
+- 动态码放在请求头 `X-QLWQ-Admin-Code`，不放在查询参数或 Cookie 中。
+- 只要请求带有 `Origin` 头就返回 `403`，浏览器页面无法直接调用；管理接口不返回 CORS 头，也不使用 Cookie。
+
+### 动态码规则
+
+时间固定按 **UTC+8** 计算，`日`、`时`、`分` 都取 UTC+8 下的当前时间：
+
+```text
+code = (((日 + 时 + 分) % 100) × M + A) % 100
+```
+
+- `M`（乘数）和 `A`（加数）是两个秘密整数，只配置在 EdgeOne 环境变量中，不写入前端或仓库。
+- `QLWQ_ADMIN_MUL`：`M`，整数 1–99；`QLWQ_ADMIN_ADD`：`A`，整数 0–99。
+- 没有默认值；任一参数未配置或格式不对时，管理接口返回 `503 admin_not_configured`。
+- 结果补零为两位字符串（如 `07`），输入 1–2 位数字都会按补零后的两位数比较。
+- 服务端接受**当前分钟和上一分钟**计算出的码，以容忍跨分钟边界和轻微时钟误差。
+- 同一窗口内用过一次后，记录写入 `v1/admin/used/<分钟>/<code 的 SHA-256>`，再次使用该码返回 `403`；即使相邻分钟碰巧算出相同数字，也不会滑到另一个窗口再次通过。
+- 失败保护：10 分钟内累计 5 次动态码错误（含格式错误）后，管理接口锁定 30 分钟并返回 `429` 和剩余秒数；成功后清零。
+- 建议 `M` 选与 100 互质的数（如 3、7、9、11、13），避免动态码每几分钟重复。
+- 管理员操作很少，每个动态码只用于一次命令；用过的码即使仍在时间窗口内也不能再次使用。
+
+### 安全说明
+
+这个方案确实按需求做成了“只看时间和两个秘密参数口算的两位动态码”，但它**不等同于标准 TOTP 或强管理员认证**：
+
+- 每分钟只有 100 种可能，没有额外的长密钥。若 `M`、`A` 或公式泄露，任何人都能算出当前码；安全性依赖参数保密和失败锁定。
+- 站点和代码仓库里不保存 `M`、`A` 的默认值；一旦怀疑泄露，应立即在 EdgeOne 环境变量中更换。
+- 失败锁定会让攻击者可以故意输错几次，使站长在 30 分钟内无法执行管理操作（拒绝服务）。
+- 动态码通过 HTTPS 请求头发送，不会进入 URL；请通过交互输入或环境变量提供，不要写进命令参数或脚本历史。
+
+### 管理命令行工具
+
+需要本机 Node.js 18+（内置 `fetch`）。默认请求 `https://e.qlwq.xyz/api/cloud-save-admin`，可用 `QLWQ_CLOUD_ADMIN_URL` 覆盖。
+
+```bash
+# 每个命令都需要一个新的两位动态码；默认在命令运行时交互输入。
+# 非交互场景可临时通过环境变量提供，例如：
+#   QLWQ_CLOUD_ADMIN_CODE=07 node tools/cloud-save-admin.js list
+
+node tools/cloud-save-admin.js list
+node tools/cloud-save-admin.js create alice          # 生成随机密码并只显示一次
+node tools/cloud-save-admin.js reset-password alice  # 生成随机密码并让旧登录失效
+printf '%s' 'custom-password' | node tools/cloud-save-admin.js create bob --password-stdin
+node tools/cloud-save-admin.js disable alice
+node tools/cloud-save-admin.js enable alice
+node tools/cloud-save-admin.js clear-saves alice     # 只清理云存档，保留账号
+node tools/cloud-save-admin.js delete alice          # 删除账号、存档、会话
+```
+
+- `delete` 总是同时删除该用户的云存档和会话，避免以后创建同名账号时读到旧存档。
+- 不设置 `QLWQ_CLOUD_ADMIN_CODE` 时，工具在终端中提示输入动态码；在非交互环境（如管道读取密码）会尝试 `/dev/tty`，没有终端时需通过环境变量提供。
+- 工具不会自动计算动态码：站长按 UTC+8 时间口算后输入。
+
+## EdgeOne 部署
+
+- 根目录 `package.json` 只声明 `@edgeone/pages-blob@0.0.21`，不设置 `"type": "module"`，避免影响现有的 CommonJS 工具脚本；`package-lock.json` 一并提交。
+- `cloud-functions/package.json` 只用于声明 `"type": "module"`，让函数目录内的 `.js` 按 ESM 解析；首次部署时需验证 EdgeOne 能正确识别函数入口并安装根依赖。
+- Cloud Functions 路由：
+  - `cloud-functions/api/cloud-save/[[default]].js` → `/api/cloud-save/*`（catch-all，函数内部再解析子路径）
+  - `cloud-functions/api/cloud-save-admin.js` → `/api/cloud-save-admin`
+  - `cloud-functions/lib/` 下文件不导出 Handler，只作为辅助模块。
+- `edgeone.json` 在原有 `/*` 缓存规则之后增加 `/api/*` 的 `Cache-Control: no-store`；API 代码自身也会设置 `no-store`，部署后仍需用 `curl -I` 验证最终响应头没有被全局规则覆盖。
+- 生产 CORS 白名单内置 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`；本地开发来源通过 `QLWQ_CLOUD_ALLOWED_ORIGINS`（逗号分隔）追加，不配置时不放行 localhost。
+- 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`；只配在生产环境中，不提交仓库。用户登录和云存档 API 不依赖这两个变量，但未配置时管理接口不可用。
+- 通过 Git 仓库触发 EdgeOne 构建；直接上传静态文件不会安装 npm 依赖。
+- Blob 命名空间 `qlwq-cloud-save` 在首次调用 `getStore({ name, consistency: 'strong' })` 时自动创建。
+
+### 部署后验证
+
+1. `curl -i https://e.qlwq.xyz/api/cloud-save/auth/me` 应返回 `401` JSON，且带 `Cache-Control: no-store`。
+2. 从 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz` 分别登录并保存/读取；检查登录响应的 `Set-Cookie` 具有 `HttpOnly; Secure; SameSite=Lax; Path=/api/cloud-save`。
+3. 使用不存在/错误的 `Origin` 访问应返回 `403` 且没有 `Access-Control-Allow-Origin`。
+4. 用 `node tools/cloud-save-admin.js create <用户名>` 创建测试账号，确认随机密码只显示一次；再用该账号走完整保存、覆盖确认、双窗口冲突、读取和退出流程。
+5. 验证密码错误 8 次锁定、管理员动态码重放被拒、动态码连续失败 5 次锁定。
+6. 在 `file://` 下直接打开 `index.html` 与 `neo/index.html`：云端入口隐藏，本地保存/读取、浏览器存档仍正常。
+7. 确认 `qlwq.xyz` / `www.qlwq.xyz` 的静态资源仍按原规则缓存，而 `/api/*` 不被缓存。
+
+## 本地测试
+
+```bash
+npm install            # 只需要安装 @edgeone/pages-blob
+npm run test:cloud-save
+```
+
+测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、存档版本冲突/大小/槽位校验、管理接口来源限制和用户 API 的 CORS/CSRF/Cookie 行为。
+
+## 已知边界
+
+- 云存档内容在 Blob 中是明文，站长在技术上可以查看，不做端到端加密。
+- 云端不实时同步，只支持手动上传和下载。
+- 站点本身加载的脚本拥有页面执行权限；HttpOnly Cookie 能防止令牌被脚本读取，但不能防御同源脚本恶意操作。
+- `@edgeone/pages-blob@0.0.21` 的 `onlyIfNew` 不被底层可靠执行，因此管理员已用动态码通过“强一致读取 + 随机 nonce 回读确认”标记一次性；顺序重放会失败，但两个完全同时到达的请求仍存在极小竞态，版本冲突检查和管理员失败计数同样不是严格的原子操作。
+- `v1/admin/used/` 标记和过期会话不会自动批量清理，占用很小；如需要可在 Blob 控制台或后续加清理任务。

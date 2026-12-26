@@ -1,0 +1,12 @@
+{
+  "name": "qlwq-site",
+  "private": true,
+  "description": "棋乐无穷静态站点与 EdgeOne Cloud Functions",
+  "dependencies": {
+    "@edgeone/pages-blob": "0.0.21"
+  },
+  "scripts": {
+    "test:cloud-save": "node --test tests/cloud-save/*.test.mjs",
+    "cloud-save-admin": "node tools/cloud-save-admin.js"
+  }
+}

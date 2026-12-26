@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>棋类游戏平台 6.2✨</title>
+<title>棋类游戏平台 7.0✨</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/cloud-save.css">
 </head>
 <body>
 <div class="app">
   <div class="topbar">
-    <div class="logo">🎲 棋乐无穷 6.2✨</div>
+    <div class="logo">🎲 棋乐无穷 7.0✨</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn" id="homeBtn" style="display:none">← 大厅</button>
       <a class="btn" id="openFrameBtn" target="_blank" rel="noopener noreferrer" style="display:none">↗ 新标签页</a>
@@ -19,6 +20,7 @@
         <div class="dropdown-menu">
           <button id="saveLocal">📁 保存到本地（生成文件）</button>
           <button id="saveBrowser">🌐 保存到浏览器</button>
+          <button id="saveCloud">☁️ 保存到云端</button>
         </div>
       </div>
       <div class="dropdown" id="loadDropdown">
@@ -26,6 +28,7 @@
         <div class="dropdown-menu">
           <button id="loadLocal">📁 从本地文件读取</button>
           <button id="loadBrowser">🌐 从浏览器读取</button>
+          <button id="loadCloud">☁️ 从云端读取</button>
         </div>
       </div>
       <button class="btn" id="bgmBtn">🎵 BGM 关</button>
@@ -50,6 +53,7 @@
 <script src="games/manifest.js"></script>
 <script src="games/common.js"></script>
 <script src="dlc/manifest.js"></script>
+<script src="cloud-save.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
