@@ -40,6 +40,16 @@ const DEFAULT_ALLOWED_ORIGINS = [
   'https://e.qlwq.xyz'
 ];
 
+export function resolveStoreName(env = {}) {
+  const raw = env && env.QLWQ_CLOUD_STORE_NAME;
+  if (raw == null || String(raw).trim() === '') return STORE_NAME;
+  const name = String(raw).trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/i.test(name)) {
+    throw new HttpError(503, 'store_misconfigured', '云存档存储配置不合法');
+  }
+  return name;
+}
+
 export function parseAdminConfig(env = {}) {
   const mul = parseInteger(env.QLWQ_ADMIN_MUL, 1, 99);
   const add = parseInteger(env.QLWQ_ADMIN_ADD, 0, 99);

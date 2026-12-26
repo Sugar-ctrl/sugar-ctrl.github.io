@@ -7,6 +7,7 @@ import {
   hashPassword,
   verifyPassword
 } from '../../cloud-functions/lib/cloud-save/crypto.js';
+import { STORE_NAME, resolveStoreName } from '../../cloud-functions/lib/cloud-save/config.js';
 
 const ENV = { QLWQ_ADMIN_MUL: '7', QLWQ_ADMIN_ADD: '2' };
 const BASE_TIME = Date.parse('2026-12-26T10:36:00+08:00');
@@ -23,6 +24,21 @@ test('password hash and verify', async () => {
   assert.match(encoded, /^scrypt\$/);
   assert.equal(await verifyPassword('correct horse battery', encoded), true);
   assert.equal(await verifyPassword('wrong password', encoded), false);
+});
+
+test('store name defaults safely and supports preview override', () => {
+  assert.equal(resolveStoreName({}), STORE_NAME);
+  assert.equal(resolveStoreName({ QLWQ_CLOUD_STORE_NAME: '  ' }), STORE_NAME);
+  assert.equal(
+    resolveStoreName({ QLWQ_CLOUD_STORE_NAME: ' qlwq-cloud-save-preview ' }),
+    'qlwq-cloud-save-preview'
+  );
+  for (const bad of ['../other', 'a/b', '-bad', 'x'.repeat(65)]) {
+    assert.throws(
+      () => resolveStoreName({ QLWQ_CLOUD_STORE_NAME: bad }),
+      err => err.status === 503 && err.code === 'store_misconfigured'
+    );
+  }
 });
 
 test('admin code uses UTC+8 date, hour and minute', () => {

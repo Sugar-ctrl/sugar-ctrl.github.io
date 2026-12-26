@@ -5,15 +5,22 @@
  *   QlwqCloudSave.saveFlow({ getState: async () => state })
  *   QlwqCloudSave.loadFlow({ applyState: async state => { ... } })
  *
+ * 默认 API 地址：qlwq7.qlwq.xyz 使用同源 /api/cloud-save（EdgeOne 预览），
+ * 其他域名使用 https://e.qlwq.xyz/api/cloud-save（生产）。
  * 本地调试可在加载本脚本前设置 window.QLWQ_CLOUD_API = 'http://localhost:.../api/cloud-save'。
  */
 (function(){
   'use strict';
 
   const SLOT = 'main';
-  const DEFAULT_API = 'https://e.qlwq.xyz/api/cloud-save';
+  const PREVIEW_HOST = 'qlwq7.qlwq.xyz';
+  const DEFAULT_API = String(location.hostname || '').toLowerCase() === PREVIEW_HOST
+    ? '/api/cloud-save'
+    : 'https://e.qlwq.xyz/api/cloud-save';
   const API_BASE = String(window.QLWQ_CLOUD_API || DEFAULT_API).replace(/\/+$/, '');
-  const ENABLED = location.protocol !== 'file:' && /^https?:\/\//i.test(API_BASE);
+  const IS_ABSOLUTE_API = /^https?:\/\//i.test(API_BASE);
+  const IS_SAME_ORIGIN_API = API_BASE.startsWith('/') && !API_BASE.startsWith('//');
+  const ENABLED = location.protocol !== 'file:' && (IS_ABSOLUTE_API || IS_SAME_ORIGIN_API);
 
   let currentUser;
   let dialog = null;
