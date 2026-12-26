@@ -5,9 +5,10 @@ import { CloudSaveService } from '../../cloud-functions/lib/cloud-save/service.j
 import {
   adminCodeForMinute,
   hashPassword,
+  sha256Hex,
   verifyPassword
 } from '../../cloud-functions/lib/cloud-save/crypto.js';
-import { STORE_NAME, resolveStoreName } from '../../cloud-functions/lib/cloud-save/config.js';
+import { ADMIN_SESSION_TTL_MS, STORE_NAME, resolveStoreName } from '../../cloud-functions/lib/cloud-save/config.js';
 
 const ENV = { QLWQ_ADMIN_MUL: '7', QLWQ_ADMIN_ADD: '2' };
 const BASE_TIME = Date.parse('2026-12-26T10:36:00+08:00');
@@ -100,6 +101,52 @@ test('admin auth is disabled without configured multiplier and addend', async ()
   const nowRef = { value: BASE_TIME };
   const { service } = makeService(nowRef, {});
   await assert.rejects(() => service.verifyAdminCode('17'), err => err.status === 503);
+});
+
+test('admin credential lasts 10 minutes and cannot be renewed', async () => {
+  const nowRef = { value: BASE_TIME };
+  const { store, service } = makeService(nowRef);
+  const code = adminCodeForMinute(Math.floor(BASE_TIME / MINUTE), { mul: 7, add: 2 });
+  const session = await service.issueAdminSession(code);
+
+  assert.equal(ADMIN_SESSION_TTL_MS, 10 * MINUTE);
+  assert.equal(session.expiresIn, 10 * 60);
+  assert.equal(session.expiresAt, new Date(BASE_TIME + 10 * MINUTE).toISOString());
+  assert.match(session.token, /^[A-Za-z0-9_-]{32,}$/);
+  // 只存凭证哈希，不把原始凭证写入 Blob
+  const keys = Array.from(store.map.keys());
+  assert.ok(keys.some(key => key.startsWith('v1/admin/sessions/')));
+  assert.ok(!keys.some(key => key.includes(session.token)));
+
+  const first = await service.authenticateAdmin(session.token);
+  assert.equal(first.expiresAt, session.expiresAt);
+
+  // 多次使用都不续期
+  nowRef.value = BASE_TIME + 5 * MINUTE;
+  const midway = await service.authenticateAdmin(session.token);
+  assert.equal(midway.expiresAt, session.expiresAt);
+  assert.equal(midway.expiresIn, 5 * 60);
+
+  nowRef.value = BASE_TIME + 10 * MINUTE - 1;
+  const lastMoment = await service.authenticateAdmin(session.token);
+  assert.equal(lastMoment.expiresAt, session.expiresAt);
+
+  nowRef.value = BASE_TIME + 10 * MINUTE;
+  assert.equal(await service.authenticateAdmin(session.token), null);
+  // 过期凭证已被清理
+  assert.ok(!Array.from(store.map.keys()).includes(`v1/admin/sessions/${sha256Hex(session.token)}.json`));
+
+  assert.equal(await service.authenticateAdmin('short'), null);
+  assert.equal(await service.authenticateAdmin(undefined), null);
+});
+
+test('issuing an admin credential consumes the dynamic code once', async () => {
+  const nowRef = { value: BASE_TIME };
+  const { service } = makeService(nowRef);
+  const code = adminCodeForMinute(Math.floor(BASE_TIME / MINUTE), { mul: 7, add: 2 });
+  const session = await service.issueAdminSession(code);
+  assert.ok(await service.authenticateAdmin(session.token));
+  await assert.rejects(() => service.issueAdminSession(code), err => err.status === 403);
 });
 
 test('login, sessions, password reset and disabling', async () => {

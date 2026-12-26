@@ -32,7 +32,8 @@ https://e.qlwq.xyz/api/cloud-save/*
        ├─ v1/sessions/<sha256(令牌)>.json
        ├─ v1/saves/<username>/<slot>.json
        ├─ v1/admin/guard.json
-       └─ v1/admin/used/<分钟>/<sha256(动态码)>
+       ├─ v1/admin/used/<分钟>/<sha256(动态码)>
+       └─ v1/admin/sessions/<sha256(管理凭证)>.json
 ```
 
 - 生产 API 部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用；预览域名 `qlwq7.qlwq.xyz` 调用自身同源的 `/api/cloud-save`。
@@ -142,7 +143,7 @@ https://e.qlwq.xyz/api/cloud-save/*
 - 脚本默认按访问域名选择 API：`qlwq7.qlwq.xyz` 使用同源 `/api/cloud-save`，其他域名使用 `https://e.qlwq.xyz/api/cloud-save`；同源相对路径也视为启用云存档。
 - 本地调试可在加载 `cloud-save.js` 之前设置 `window.QLWQ_CLOUD_API = 'http://localhost:.../api/cloud-save'`，并在服务端环境变量 `QLWQ_CLOUD_ALLOWED_ORIGINS` 中加入对应来源。
 
-## 管理员鉴权（仅定制动态码）
+## 管理员鉴权（动态码换取 10 分钟凭证）
 
 管理员操作包括：创建账号、重置密码、禁用/启用账号、清理某账号云存档、删除账号（同时清理其存档和会话）。
 
@@ -150,8 +151,12 @@ https://e.qlwq.xyz/api/cloud-save/*
 
 - 接口：`POST https://e.qlwq.xyz/api/cloud-save-admin`
 - 请求体：`{ "action": "...", "username": "...", ... }`
-- 动态码放在请求头 `X-QLWQ-Admin-Code`，不放在查询参数或 Cookie 中。
-- 只要请求带有 `Origin` 头就返回 `403`，浏览器页面无法直接调用；管理接口不返回 CORS 头，也不使用 Cookie。
+- 第一次调用 `{ "action": "auth.login" }` 验证动态码，返回 `{ token, expiresAt, expiresIn: 600 }`。
+- 后续操作在请求头携带 `X-QLWQ-Admin-Token: <token>`，不再需要动态码。
+- 动态码可放在 `X-QLWQ-Admin-Code` 请求头或 `auth.login` 请求体的 `code` 字段，不放在查询参数或 URL 中。
+- 凭证从签发时刻起固定有效 **10 分钟**，不因使用而续期，没有刷新接口；过期后必须重新验证动态码。重新验证会签发一张新的 10 分钟凭证。
+- 服务端只把凭证的 SHA-256 写入 Blob，原始凭证只在 `auth.login` 响应中出现一次。
+- 浏览器使用白名单内的 `Origin` 可直接调用：支持 `OPTIONS` 预检并返回 CORS 响应头（不使用 Cookie，也不返回 `Access-Control-Allow-Credentials`）；带 `Origin` 的浏览器请求还必须携带 `X-QLWQ-CSRF: 1`。白名单外的来源返回 `403` 且没有 CORS 头。
 
 ### 动态码规则
 
@@ -169,7 +174,7 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 - 同一窗口内用过一次后，记录写入 `v1/admin/used/<分钟>/<code 的 SHA-256>`，再次使用该码返回 `403`；即使相邻分钟碰巧算出相同数字，也不会滑到另一个窗口再次通过。
 - 失败保护：10 分钟内累计 5 次动态码错误（含格式错误）后，管理接口锁定 30 分钟并返回 `429` 和剩余秒数；成功后清零。
 - 建议 `M` 选与 100 互质的数（如 3、7、9、11、13），避免动态码每几分钟重复。
-- 管理员操作很少，每个动态码只用于一次命令；用过的码即使仍在时间窗口内也不能再次使用。
+- 动态码只在换取管理凭证时使用；每个动态码只能用一次，用过的码即使仍在时间窗口内也不能再次使用。
 
 ### 安全说明
 
@@ -179,16 +184,15 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 - 站点和代码仓库里不保存 `M`、`A` 的默认值；一旦怀疑泄露，应立即在 EdgeOne 环境变量中更换。
 - 失败锁定会让攻击者可以故意输错几次，使站长在 30 分钟内无法执行管理操作（拒绝服务）。
 - 动态码通过 HTTPS 请求头发送，不会进入 URL；请通过交互输入或环境变量提供，不要写进命令参数或脚本历史。
+- 管理凭证是 256 位随机值，10 分钟内等同于管理员权限；不要写入 URL、日志或公开页面。浏览器页面若存在 XSS，凭证可能被同源脚本读取；建议只保存在内存或短时 `sessionStorage`，页面加载第三方脚本时要谨慎。
 
 ### 管理命令行工具
 
 需要本机 Node.js 18+（内置 `fetch`）。默认请求 `https://e.qlwq.xyz/api/cloud-save-admin`，可用 `QLWQ_CLOUD_ADMIN_URL` 覆盖。
 
 ```bash
-# 每个命令都需要一个新的两位动态码；默认在命令运行时交互输入。
-# 非交互场景可临时通过环境变量提供，例如：
-#   QLWQ_CLOUD_ADMIN_CODE=07 node tools/cloud-save-admin.js list
-
+# 第一次操作会提示输入一次两位动态码（非交互场景可用 QLWQ_CLOUD_ADMIN_CODE 提供）；
+# 服务端返回 10 分钟凭证并缓存到本地，期间后续命令自动复用，过期后才会再次询问。
 node tools/cloud-save-admin.js list
 node tools/cloud-save-admin.js create alice          # 生成随机密码并只显示一次
 node tools/cloud-save-admin.js reset-password alice  # 生成随机密码并让旧登录失效
@@ -200,8 +204,42 @@ node tools/cloud-save-admin.js delete alice          # 删除账号、存档、�
 ```
 
 - `delete` 总是同时删除该用户的云存档和会话，避免以后创建同名账号时读到旧存档。
-- 不设置 `QLWQ_CLOUD_ADMIN_CODE` 时，工具在终端中提示输入动态码；在非交互环境（如管道读取密码）会尝试 `/dev/tty`，没有终端时需通过环境变量提供。
+- 工具把凭证缓存到 `~/.qlwq-cloud-admin-token.json`（权限 `0600`，绑定管理接口 URL），可用 `QLWQ_CLOUD_ADMIN_TOKEN_FILE` 改路径；也可用 `QLWQ_CLOUD_ADMIN_TOKEN` 直接提供凭证并跳过缓存和动态码。
+- 缓存凭证本地过期或服务端返回 `401` 时，工具会重新要求输入动态码；非交互环境（如管道读取密码）会尝试 `/dev/tty`，没有终端时需通过 `QLWQ_CLOUD_ADMIN_CODE` 提供。
 - 工具不会自动计算动态码：站长按 UTC+8 时间口算后输入。
+- 凭证不可续期，每次调用不会延长有效期。
+
+### 浏览器调用示例
+
+页面来源必须命中默认白名单（`https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`）或 `QLWQ_CLOUD_ALLOWED_ORIGINS` 中的来源。管理接口不使用 Cookie，`fetch` 不需要 `credentials: 'include'`，但需要带上 `X-QLWQ-CSRF: 1`。
+
+```js
+const ADMIN_API = 'https://e.qlwq.xyz/api/cloud-save-admin';
+
+async function adminRequest(body, token) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-QLWQ-CSRF': '1'
+  };
+  if (token) headers['X-QLWQ-Admin-Token'] = token;
+  const response = await fetch(ADMIN_API, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+  return data;
+}
+
+// 第一次验证动态码，返回 { token, expiresAt, expiresIn }
+const login = await adminRequest({ action: 'auth.login', code: '07' });
+// 之后 10 分钟内复用 token，过期后重新 auth.login
+const { users } = await adminRequest({ action: 'users.list' }, login.token);
+```
+
+- 把 `token` 保存在内存（或明确短期保存）即可，不要把管理凭证写进 URL、日志或页面可见的 DOM。
+- 每个管理操作响应会附带 `adminExpiresAt`，便于前端在过期后提示重新验证动态码。
 
 ## EdgeOne 部署
 
@@ -240,8 +278,8 @@ node tools/cloud-save-admin.js list
 1. `curl -i https://e.qlwq.xyz/api/cloud-save/auth/me` 应返回 `401` JSON，且带 `Cache-Control: no-store`。
 2. 从 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz` 分别登录并保存/读取；检查登录响应的 `Set-Cookie` 具有 `HttpOnly; Secure; SameSite=Lax; Path=/api/cloud-save`。
 3. 使用不存在/错误的 `Origin` 访问应返回 `403` 且没有 `Access-Control-Allow-Origin`。
-4. 用 `node tools/cloud-save-admin.js create <用户名>` 创建测试账号，确认随机密码只显示一次；再用该账号走完整保存、覆盖确认、双窗口冲突、读取和退出流程。
-5. 验证密码错误 8 次锁定、管理员动态码重放被拒、动态码连续失败 5 次锁定。
+4. 用 `node tools/cloud-save-admin.js create <用户名>` 创建测试账号，确认首次验证动态码后后续命令自动复用凭证、随机密码只显示一次；再用该账号走完整保存、覆盖确认、双窗口冲突、读取和退出流程。
+5. 验证密码错误 8 次锁定、管理员动态码重放被拒、动态码连续失败 5 次锁定、管理凭证 10 分钟后失效且多次使用不续期；从白名单来源发起 `OPTIONS` 预检和带 `X-QLWQ-CSRF: 1` 的浏览器请求应成功，非白名单来源应返回 `403` 且无 CORS 头。
 6. 在 `file://` 下直接打开 `index.html` 与 `neo/index.html`：云端入口隐藏，本地保存/读取、浏览器存档仍正常。
 7. 确认 `qlwq.xyz` / `www.qlwq.xyz` 的静态资源仍按原规则缓存，而 `/api/*` 不被缓存。
 
@@ -252,7 +290,7 @@ npm install            # 只需要安装 @edgeone/pages-blob
 npm run test:cloud-save
 ```
 
-测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口来源限制和用户 API 的 CORS/CSRF/Cookie 行为。
+测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、10 分钟不可续期管理凭证、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口与用户 API 的 CORS/CSRF/Cookie 行为。
 
 ## 已知边界
 
@@ -260,4 +298,4 @@ npm run test:cloud-save
 - 云端不实时同步，只支持手动上传和下载。
 - 站点本身加载的脚本拥有页面执行权限；HttpOnly Cookie 能防止令牌被脚本读取，但不能防御同源脚本恶意操作。
 - `@edgeone/pages-blob@0.0.21` 的 `onlyIfNew` 不被底层可靠执行，因此管理员已用动态码通过“强一致读取 + 随机 nonce 回读确认”标记一次性；顺序重放会失败，但两个完全同时到达的请求仍存在极小竞态，版本冲突检查和管理员失败计数同样不是严格的原子操作。
-- `v1/admin/used/` 标记和过期会话不会自动批量清理，占用很小；如需要可在 Blob 控制台或后续加清理任务。
+- `v1/admin/used/` 标记、过期管理员会话和过期用户会话不会自动批量清理，占用很小；过期管理员凭证在被再次使用时会删除，如需要可在 Blob 控制台或后续加清理任务。管理凭证校验与签发、管理操作本身不是严格事务，并发请求不受额外互斥保护。

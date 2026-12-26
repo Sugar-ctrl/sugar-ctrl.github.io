@@ -2,10 +2,13 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const readline = require('node:readline/promises');
 const { randomBytes } = require('node:crypto');
 
 const DEFAULT_URL = 'https://e.qlwq.xyz/api/cloud-save-admin';
+const TOKEN_FILE = path.join(os.homedir(), '.qlwq-cloud-admin-token.json');
 
 function usage() {
   console.log(`云存档管理工具
@@ -20,15 +23,19 @@ function usage() {
   node tools/cloud-save-admin.js delete <用户名>
 
 环境变量：
-  QLWQ_CLOUD_ADMIN_URL    管理接口地址，默认 ${DEFAULT_URL}
-  QLWQ_CLOUD_ADMIN_CODE   可选：当前两位动态码；不设置时交互输入
+  QLWQ_CLOUD_ADMIN_URL         管理接口地址，默认 ${DEFAULT_URL}
+  QLWQ_CLOUD_ADMIN_CODE        可选：验证动态码时使用；不设置时交互输入
+  QLWQ_CLOUD_ADMIN_TOKEN       可选：直接使用已有管理凭证，跳过动态码
+  QLWQ_CLOUD_ADMIN_TOKEN_FILE  可选：本地凭证缓存路径，默认 ${TOKEN_FILE}
 
 说明：
   - create / reset-password 未指定 --password-stdin 时会生成随机密码并只显示一次。
   - --password-stdin 从标准输入读取一行作为密码；动态码仍通过交互输入或环境变量提供。
+  - 第一次操作验证一次动态码，服务端发放 10 分钟管理凭证；期间命令自动复用，过期后需重新验证。
+    凭证不可续期，每次使用不会延长有效期。
   - 动态码按 UTC+8 的日期、小时、分钟口算，公式为 ((日期 + 小时 + 分钟) % 100 × 乘数 + 加数) % 100。
     服务端接受当前分钟和上一分钟，每个码只能使用一次；连续失败会暂时锁定管理操作。
-  - 密码和动态码不会发送到除管理接口之外的地址；请勿把动态码写进命令参数或脚本历史。`);
+  - 密码、动态码和管理凭证不会发送到除管理接口之外的地址；请勿写进命令参数或脚本历史。`);
 }
 
 function fail(message, code = 1) {
@@ -104,6 +111,45 @@ function askOnTty(question) {
   });
 }
 
+function tokenFilePath() {
+  return process.env.QLWQ_CLOUD_ADMIN_TOKEN_FILE || TOKEN_FILE;
+}
+
+function readCachedToken(url) {
+  try {
+    const cached = JSON.parse(fs.readFileSync(tokenFilePath(), 'utf8'));
+    if (!cached || typeof cached.token !== 'string' || !cached.token) return null;
+    if (cached.url !== url) return null;
+    const expiresAt = Date.parse(cached.expiresAt || '');
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+    return { token: cached.token, expiresAt: cached.expiresAt };
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveCachedToken(url, token, expiresAt) {
+  const file = tokenFilePath();
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ url, token, expiresAt }) + '\n', { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch (cleanupErr) { /* 忽略 */ }
+    /* 缓存写不进去时仍可继续使用本次刚获取的凭证 */
+  }
+}
+
+function clearCachedToken() {
+  try {
+    fs.unlinkSync(tokenFilePath());
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') { /* 忽略清理失败 */ }
+  }
+}
+
 async function readAdminCode() {
   const fromEnv = process.env.QLWQ_CLOUD_ADMIN_CODE;
   if (fromEnv != null && String(fromEnv).trim()) return String(fromEnv).trim();
@@ -119,8 +165,7 @@ async function readAdminCode() {
   }
 }
 
-async function requestAdmin(payload, code) {
-  const url = process.env.QLWQ_CLOUD_ADMIN_URL || DEFAULT_URL;
+async function postAdmin(url, payload, headers) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   let response;
@@ -129,27 +174,73 @@ async function requestAdmin(payload, code) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-QLWQ-Admin-Code': code
+        ...headers
       },
       body: JSON.stringify(payload),
       signal: controller.signal
     });
   } catch (err) {
     clearTimeout(timer);
-    if (err && err.name === 'AbortError') fail('请求超时，请检查网络后重试。');
-    fail('请求失败：' + (err && err.message || err));
+    if (err && err.name === 'AbortError') throw new Error('请求超时，请检查网络后重试。');
+    throw new Error('请求失败：' + (err && err.message || err));
   } finally {
     clearTimeout(timer);
   }
 
   let data = null;
   try { data = await response.json(); } catch (err) { data = null; }
-  if (!response.ok) {
-    let message = (data && data.message) || ('请求失败（HTTP ' + response.status + '）');
-    if (data && data.retryAfter) message += '，约 ' + data.retryAfter + ' 秒后可重试';
-    fail(message);
+  return { ok: response.ok, status: response.status, data };
+}
+
+function resultMessage(result) {
+  let message = (result.data && result.data.message) || ('请求失败（HTTP ' + result.status + '）');
+  if (result.data && result.data.retryAfter) message += '，约 ' + result.data.retryAfter + ' 秒后可重试';
+  return message;
+}
+
+async function loginAdmin(url) {
+  const code = await readAdminCode();
+  if (!/^\d{1,2}$/.test(code)) fail('动态码应为 1 到 2 位数字。');
+
+  const result = await postAdmin(url, { action: 'auth.login' }, { 'X-QLWQ-Admin-Code': code });
+  if (!result.ok) fail(resultMessage(result));
+
+  const token = result.data && result.data.token;
+  const expiresAt = result.data && result.data.expiresAt;
+  if (typeof token !== 'string' || !token || typeof expiresAt !== 'string') {
+    fail('管理接口返回了无效的登录响应。');
   }
-  return data;
+  saveCachedToken(url, token, expiresAt);
+  console.error('已获取 10 分钟管理凭证（不可续期），过期前无需再次输入动态码。');
+  return token;
+}
+
+async function runAction(url, payload) {
+  const explicitToken = process.env.QLWQ_CLOUD_ADMIN_TOKEN;
+  if (explicitToken != null && String(explicitToken).trim()) {
+    const result = await postAdmin(url, payload, { 'X-QLWQ-Admin-Token': String(explicitToken).trim() });
+    if (!result.ok) fail(resultMessage(result));
+    return result.data;
+  }
+
+  const cached = readCachedToken(url);
+  if (cached) {
+    const result = await postAdmin(url, payload, { 'X-QLWQ-Admin-Token': cached.token });
+    if (result.ok) return result.data;
+    if (result.status !== 401) fail(resultMessage(result));
+    clearCachedToken();
+  }
+
+  const token = await loginAdmin(url);
+  const result = await postAdmin(url, payload, { 'X-QLWQ-Admin-Token': token });
+  if (!result.ok) {
+    if (result.status === 401) {
+      clearCachedToken();
+      fail('新获取的管理凭证未被接受，请重试。');
+    }
+    fail(resultMessage(result));
+  }
+  return result.data;
 }
 
 function requireUsername(positional) {
@@ -207,10 +298,8 @@ async function main() {
     return;
   }
 
-  const code = await readAdminCode();
-  if (!/^\d{1,2}$/.test(code)) fail('动态码应为 1 到 2 位数字。');
-
-  const result = await requestAdmin({ action, ...payload }, code);
+  const url = process.env.QLWQ_CLOUD_ADMIN_URL || DEFAULT_URL;
+  const result = await runAction(url, { action, ...payload });
 
   if (action === 'users.list') {
     const users = result.users || [];

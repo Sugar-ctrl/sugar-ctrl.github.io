@@ -33,6 +33,7 @@ export const LOGIN_LOCK_MS = 5 * 60 * 1000;
 export const ADMIN_MAX_FAILURES = 5;
 export const ADMIN_FAILURE_WINDOW_MS = 10 * 60 * 1000;
 export const ADMIN_LOCK_MS = 30 * 60 * 1000;
+export const ADMIN_SESSION_TTL_MS = 10 * 60 * 1000;
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://qlwq.xyz',
