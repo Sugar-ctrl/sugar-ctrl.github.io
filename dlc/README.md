@@ -73,6 +73,7 @@ dlc/
 - `style`：样式文件，默认 `style.css`；设为 `null` 表示不要样式。
 - `loader`：可选。如果脚本不挂 `window.__games[id]`，而是提供全局初始化函数，就写函数名。
 - `frame`：可选。iframe 外链游戏地址，字符串或 `{ src, title, allow, sandbox, referrerpolicy }`。声明后不再加载该游戏的 `script`/`style`，而是用 `<iframe>` 打开目标页面；游戏页顶部会显示“新标签页”按钮。iframe 游戏默认 `saveable: false`。
+  如果 frame 游戏页面引入了存档桥客户端（见下文“iframe 游戏存档”）并实现了 `getState` / `setState`，把该游戏的 `saveable` 显式设为 `true` 即可使用壳的保存/读取棋局功能。最小示例见 `dlc/frame_demo/`。
 
 游戏入口脚本和基础游戏写法一致，最后挂到 `window.__games[<id>]`：
 
@@ -144,6 +145,19 @@ dlc/
 - iframe 游戏默认 `saveable: false`，进入游戏后不显示保存按钮，也不会接受该游戏的存档读取。
 - 进入游戏后顶部会多出“↗ 新标签页”按钮，在新标签页打开同一地址；目标站点禁止被 iframe 嵌入时可以拿它兜底。
 - 当前 `dlc/manifest.js` 里的 `dsice` 包就是该写法的示例。
+
+## iframe 游戏存档
+
+iframe 游戏与壳可能跨域，不能直接调用页面的 `getState` / `setState`。平台通过 `postMessage` 存档桥通信，通道名为 `qlwq-save`：
+
+1. frame 页面引入 `frame-bridge-client.js`（部署在站点根目录，外链页面可用 `https://qlwq.xyz/frame-bridge-client.js`）。
+2. 页面初始化完成后调用 `QlwqFrameBridge.attach({ getState, setState, canSave })`，约定与普通游戏一致：`getState` 返回可 JSON 序列化的完整状态，`setState` 恢复并重新渲染。
+3. 在 DLC 清单里给该 frame 游戏写 `saveable: true`。
+4. 壳会在 iframe 就绪并握手成功后显示“保存棋局”；存档文件外层为 `{ game, frame: true, version: 1, data }`，`data` 即游戏 `getState()` 的返回值。
+
+安全约定：壳只接受来自当前 iframe 且 origin 与 `frame.src` 一致的消息；客户端只接受 `qlwq.xyz`、`www.qlwq.xyz`、localhost 以及 `window.QLWQ_FRAME_ALLOWED_PARENTS` 中声明的父页面来源。
+
+最小可运行示例：`dlc/frame_demo/`（“Frame 计数器” DLC），外链项目可直接参考 `dlc/frame_demo/game.html` 与根目录的 `frame-bridge-client.js`。
 
 ## 存档支持
 

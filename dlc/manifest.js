@@ -35,7 +35,8 @@
  *   ]
  * });
  * frame 也可写成对象：{ src, title, allow, sandbox, referrerpolicy }。
- * iframe 游戏默认 saveable:false（无法读取 getState/setState）。
+ * iframe 游戏默认 saveable:false；实现存档桥后显式写 saveable:true，
+ * 即可使用壳的保存/读取棋局（参见 frame-bridge-client.js 和 dlc/frame_demo）。
  */
 
 QileDLC.registerPack({

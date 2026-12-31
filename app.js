@@ -24,6 +24,13 @@
   const loadedScripts = new Set();
   const loadedStyles = new Set();
 
+  /* iframe 存档桥 */
+  const FRAME_CHANNEL = 'qlwq-save';
+  const FRAME_VERSION = 1;
+  const FRAME_TIMEOUT = 8000;
+  let currentFrame = null;
+  let frameReqSeq = 0;
+
   /* ---------- 路由 ---------- */
   function getRoute(){ return location.hash.replace('#/','').replace('#','') || ''; }
   function goHome(){ location.hash = ''; }
@@ -172,6 +179,7 @@
   /* ---------- 显示/隐藏 ---------- */
   function showHall(){
     loadToken++;
+    destroyFrameSession();
     loading = false;
     currentRouteId = null;
     currentGame = null;
@@ -191,8 +199,9 @@
     hall.style.display = 'none';
     homeBtn.style.display = 'inline-block';
     const frame = g && g.frame;
-    const saveable = !g || (g.saveable !== false && !frame);
-    saveDropdown.style.display = saveable ? 'inline-block' : 'none';
+    const saveable = !g || g.saveable !== false;
+    /* frame 游戏等握手成功后再由 updateSaveControls 显示保存按钮 */
+    saveDropdown.style.display = (saveable && !frame) ? 'inline-block' : 'none';
     loadDropdown.style.display = 'none';
     if (openFrameBtn) {
       if (frame) {
@@ -211,6 +220,7 @@
   /* ---------- 游戏加载 ---------- */
   async function loadBaseGame(g){
     const token = ++loadToken;
+    destroyFrameSession();
     loading = true;
     currentRouteId = g.id;
     currentGame = g;
@@ -236,6 +246,7 @@
 
   async function loadDlcGame(g){
     const token = ++loadToken;
+    destroyFrameSession();
     loading = true;
     currentRouteId = 'dlc_' + g.id;
     currentGame = g;
@@ -287,8 +298,148 @@
   }
 
   /* ---------- iframe 外链游戏 ---------- */
+  function frameOrigin(src){
+    try {
+      const url = new URL(src, location.href);
+      return url.protocol === 'file:' ? 'null' : url.origin;
+    } catch (err) {
+      return 'null';
+    }
+  }
+
+  function frameTargetOrigin(origin){
+    return (!origin || origin === 'null') ? '*' : origin;
+  }
+
+  function createFrameSession(g, iframe, frame){
+    return {
+      g, iframe, frame,
+      origin: frameOrigin(frame.src),
+      ready: false,
+      caps: {},
+      pending: new Map(),
+      readyWaiters: [],
+      dead: false
+    };
+  }
+
+  function destroyFrameSession(){
+    const session = currentFrame;
+    if (!session) return;
+    currentFrame = null;
+    session.dead = true;
+    const err = new Error('游戏已关闭');
+    session.pending.forEach(p => p.reject(err));
+    session.pending.clear();
+    session.readyWaiters.splice(0).forEach(w => w.reject(err));
+  }
+
+  function postToFrame(session, msg){
+    if (!session || session.dead) return false;
+    const win = session.iframe && session.iframe.contentWindow;
+    if (!win) return false;
+    try {
+      win.postMessage(Object.assign({
+        channel: FRAME_CHANNEL,
+        version: FRAME_VERSION
+      }, msg), frameTargetOrigin(session.origin));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function sendFrameHello(session){
+    postToFrame(session, { type: 'hello' });
+  }
+
+  function frameCanSave(session){
+    return !!(session && !session.dead && session.ready &&
+      session.caps.getState && session.caps.setState &&
+      (!session.g || session.g.saveable !== false));
+  }
+
+  function updateSaveControls(){
+    const frame = currentGame && currentGame.frame;
+    const saveable = currentGame && currentGame.saveable !== false;
+    const visible = !!(currentGame && saveable && (!frame || frameCanSave(currentFrame)));
+    saveDropdown.style.display = visible ? 'inline-block' : 'none';
+  }
+
+  function handleFrameReady(session, msg){
+    if (session.dead) return;
+    const caps = (msg && msg.caps && typeof msg.caps === 'object') ? msg.caps : {};
+    session.ready = true;
+    session.caps = {
+      getState: caps.getState !== false,
+      setState: caps.setState !== false,
+      canSave: caps.canSave !== false
+    };
+    session.readyWaiters.splice(0).forEach(w => w.resolve());
+    if (session === currentFrame) updateSaveControls();
+  }
+
+  function waitFrameReady(session, timeout){
+    timeout = timeout || FRAME_TIMEOUT;
+    if (!session || session.dead) return Promise.reject(new Error('游戏已关闭'));
+    if (session.ready) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const entry = {};
+      const timer = setTimeout(() => {
+        const idx = session.readyWaiters.indexOf(entry);
+        if (idx >= 0) session.readyWaiters.splice(idx, 1);
+        reject(new Error('游戏初始化超时'));
+      }, timeout);
+      entry.resolve = () => { clearTimeout(timer); resolve(); };
+      entry.reject = (err) => { clearTimeout(timer); reject(err); };
+      session.readyWaiters.push(entry);
+    });
+  }
+
+  function frameRequest(session, type, extra, replyType, timeout){
+    return new Promise((resolve, reject) => {
+      if (!session || session.dead) { reject(new Error('游戏已关闭')); return; }
+      const id = 'r' + (++frameReqSeq);
+      const timer = setTimeout(() => {
+        if (session.pending.delete(id)) reject(new Error('游戏响应超时'));
+      }, timeout || FRAME_TIMEOUT);
+      session.pending.set(id, {
+        replyType,
+        resolve: (msg) => { clearTimeout(timer); resolve(msg); },
+        reject: (err) => { clearTimeout(timer); reject(err); }
+      });
+      const ok = postToFrame(session, Object.assign({ type, id }, extra || {}));
+      if (!ok) {
+        session.pending.delete(id);
+        clearTimeout(timer);
+        reject(new Error('无法连接游戏页面'));
+      }
+    });
+  }
+
+  window.addEventListener('message', (e) => {
+    const session = currentFrame;
+    if (!session || session.dead) return;
+    if (!session.iframe || e.source !== session.iframe.contentWindow) return;
+    if (e.origin !== (session.origin || 'null')) return;
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.channel !== FRAME_CHANNEL || msg.version !== FRAME_VERSION) return;
+    if (msg.type === 'ready') {
+      handleFrameReady(session, msg);
+      return;
+    }
+    if (msg.id == null) return;
+    const pending = session.pending.get(msg.id);
+    if (!pending) return;
+    if (pending.replyType && msg.type !== pending.replyType) return;
+    session.pending.delete(msg.id);
+    pending.resolve(msg);
+  });
+
   function mountFrameGame(g, routeId){
     const token = ++loadToken;
+    destroyFrameSession();
     loading = false;
     currentRouteId = routeId;
     currentGame = g;
@@ -304,17 +455,25 @@
 
     const iframe = document.createElement('iframe');
     iframe.className = 'frame-view';
-    iframe.src = frame.src;
     iframe.title = frame.title || g.name || 'DLC';
     iframe.setAttribute('allowfullscreen', '');
     if (frame.allow) iframe.setAttribute('allow', frame.allow);
     if (frame.sandbox != null) iframe.setAttribute('sandbox', frame.sandbox);
     if (frame.referrerpolicy) iframe.setAttribute('referrerpolicy', frame.referrerpolicy);
+
+    const session = createFrameSession(g, iframe, frame);
+    currentFrame = session;
+    iframe.addEventListener('load', () => {
+      if (session.dead || session.ready) return;
+      sendFrameHello(session);
+    });
+    iframe.src = frame.src;
     wrap.appendChild(iframe);
 
     container.dataset.gameId = g.id;
     container.dataset.packId = g.packId || '';
     container.appendChild(wrap);
+    updateSaveControls();
   }
 
   async function route(){
@@ -506,16 +665,57 @@
 
   /* ---------- 存档/读档 ---------- */
   function canSaveCurrent(){
-    if (!currentInstance || typeof currentInstance.getState !== 'function') return false;
     if (currentGame && currentGame.saveable === false) return false;
+    if (currentFrame) return frameCanSave(currentFrame);
+    if (!currentInstance || typeof currentInstance.getState !== 'function') return false;
     if (typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) return false;
     return true;
   }
 
-  function currentState(){
-    if (!canSaveCurrent()) return null;
+  async function collectCurrentState(){
+    if (currentGame && currentGame.saveable === false) {
+      alert('该游戏不支持存档');
+      return null;
+    }
+    if (currentFrame) {
+      if (!frameCanSave(currentFrame)) {
+        alert('游戏尚未就绪，暂时无法保存');
+        return null;
+      }
+      try {
+        const res = await frameRequest(currentFrame, 'getState', null, 'state');
+        if (!res.ok) {
+          alert(res.error || '当前状态无法保存');
+          return null;
+        }
+        if (res.canSave === false) {
+          alert('当前状态无法保存，请稍后再试');
+          return null;
+        }
+        return { game: currentGame.id, frame: true, version: 1, data: res.state };
+      } catch (err) {
+        alert('保存失败：' + err.message);
+        return null;
+      }
+    }
+    if (!currentInstance) {
+      alert('当前没有正在进行的棋局');
+      return null;
+    }
+    if (typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) {
+      alert('当前状态无法保存（如升变中），请先完成升变');
+      return null;
+    }
+    if (!canSaveCurrent()) {
+      alert('当前状态无法保存（特殊状态/游戏不支持）');
+      return null;
+    }
     try { return currentInstance.getState(); }
-    catch (err) { console.error(err); return null; }
+    catch (err) {
+      console.error(err);
+      alert('当前状态无法保存');
+      return null;
+    }
   }
 
   function waitForRoute(routeId, timeout){
@@ -545,6 +745,26 @@
       try { await waitForRoute(routeId); }
       catch (err) { alert('无法恢复棋局：' + err.message); return; }
     }
+    if (game && game.frame) {
+      const session = currentFrame;
+      if (!session || session.g !== game || !session.g.frame) {
+        alert('该游戏不支持恢复棋局');
+        return;
+      }
+      try {
+        await waitFrameReady(session, FRAME_TIMEOUT);
+        if (!frameCanSave(session)) {
+          alert('该游戏不支持恢复棋局');
+          return;
+        }
+        const payload = state.frame ? state.data : state;
+        const res = await frameRequest(session, 'setState', { state: payload }, 'setStateResult');
+        if (!res.ok) throw new Error(res.error || '游戏拒绝恢复');
+      } catch (err) {
+        alert('无法恢复棋局：' + err.message);
+      }
+      return;
+    }
     if (!currentInstance || typeof currentInstance.setState !== 'function') {
       alert('该游戏不支持恢复棋局');
       return;
@@ -559,7 +779,13 @@
       saveDropdown.classList.remove('open');
       return;
     }
-    if (currentInstance && typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) {
+    if (currentFrame) {
+      if (!frameCanSave(currentFrame)) {
+        alert('游戏尚未就绪，暂时无法保存');
+        saveDropdown.classList.remove('open');
+        return;
+      }
+    } else if (currentInstance && typeof currentInstance.canSave === 'function' && !currentInstance.canSave()) {
       alert('当前状态无法保存（如升变中），请先完成升变');
       saveDropdown.classList.remove('open');
       return;
@@ -576,12 +802,10 @@
 
   document.addEventListener('click', () => closeDropdowns());
 
-  document.getElementById('saveLocal').onclick = () => {
-    const state = currentState();
-    if (!state) {
-      alert(currentInstance ? '当前状态无法保存（如升变中）' : '当前没有正在进行的棋局');
-      return;
-    }
+  document.getElementById('saveLocal').onclick = async () => {
+    saveDropdown.classList.remove('open');
+    const state = await collectCurrentState();
+    if (!state) return;
     const blob = new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -589,22 +813,18 @@
     a.download = '棋局_' + state.game + '_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json';
     a.click();
     URL.revokeObjectURL(url);
-    saveDropdown.classList.remove('open');
   };
 
-  document.getElementById('saveBrowser').onclick = () => {
-    const state = currentState();
-    if (!state) {
-      alert(currentInstance ? '当前禁止保存（特殊状态/游戏不支持）' : '当前没有正在进行的棋局');
-      return;
-    }
+  document.getElementById('saveBrowser').onclick = async () => {
+    saveDropdown.classList.remove('open');
+    const state = await collectCurrentState();
+    if (!state) return;
     try {
       localStorage.setItem('qile_saved_game', JSON.stringify(state));
       alert('已保存到浏览器缓存');
     } catch (err) {
       alert('浏览器缓存不可用：' + err.message);
     }
-    saveDropdown.classList.remove('open');
   };
 
   document.getElementById('loadLocal').onclick = () => {
