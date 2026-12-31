@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>棋类游戏平台 6.2✨</title>
+<title>棋类游戏平台 6.3🧧</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/newyear.css">
 </head>
 <body>
 <div class="app">
   <div class="topbar">
-    <div class="logo">🎲 棋乐无穷 6.2✨</div>
+    <div class="logo">🎲 棋乐无穷 6.3🧧</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn" id="homeBtn" style="display:none">← 大厅</button>
       <a class="btn" id="openFrameBtn" target="_blank" rel="noopener noreferrer" style="display:none">↗ 新标签页</a>
@@ -28,6 +29,7 @@
           <button id="loadBrowser">🌐 从浏览器读取</button>
         </div>
       </div>
+      <button class="btn" id="fireworksBtn">🎆 烟花 开</button>
       <button class="btn" id="bgmBtn">🎵 BGM 关</button>
     </div>
   </div>
@@ -51,5 +53,7 @@
 <script src="games/common.js"></script>
 <script src="dlc/manifest.js"></script>
 <script src="app.js"></script>
+<script src="vendor/fluri-fireworks.js"></script>
+<script src="newyear.js"></script>
 </body>
 </html>
