@@ -8,6 +8,7 @@ import { adminCodeForMinute } from '../../cloud-functions/lib/cloud-save/crypto.
 const ENV = {
   QLWQ_ADMIN_MUL: '7',
   QLWQ_ADMIN_ADD: '2',
+  QLWQ_ADMIN_JWT_SECRET: 'test-admin-jwt-secret-0123456789abcdef',
   QLWQ_CLOUD_ALLOWED_ORIGINS: 'http://localhost:8000'
 };
 const MINUTE = 60 * 1000;

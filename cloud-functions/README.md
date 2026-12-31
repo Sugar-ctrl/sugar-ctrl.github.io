@@ -32,9 +32,10 @@ https://e.qlwq.xyz/api/cloud-save/*
        ├─ v1/sessions/<sha256(令牌)>.json
        ├─ v1/saves/<username>/<slot>.json
        ├─ v1/admin/guard.json
-       ├─ v1/admin/used/<分钟>/<sha256(动态码)>
-       └─ v1/admin/sessions/<sha256(管理凭证)>.json
+       └─ v1/admin/used/<分钟>/<sha256(动态码)>
 ```
+
+管理凭证为无状态 HS256 JWT，不写入 Blob；Blob 中只保留管理员动态码失败计数和已用动态码标记。
 
 - 生产 API 部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用；预览域名 `qlwq7.qlwq.xyz` 调用自身同源的 `/api/cloud-save`。
 - 登录态使用 API 所在域名上的 `HttpOnly; Secure; SameSite=Lax` Cookie（`Path=/api/cloud-save`），不把会话令牌写入 `localStorage`。
@@ -156,7 +157,8 @@ https://e.qlwq.xyz/api/cloud-save/*
 - 后续操作在请求头携带 `X-QLWQ-Admin-Token: <token>`，不再需要动态码。
 - 动态码可放在 `X-QLWQ-Admin-Code` 请求头或 `auth.login` 请求体的 `code` 字段，不放在查询参数或 URL 中。
 - 凭证从签发时刻起固定有效 **10 分钟**，不因使用而续期，没有刷新接口；过期后必须重新验证动态码。重新验证会签发一张新的 10 分钟凭证。
-- 服务端只把凭证的 SHA-256 写入 Blob，原始凭证只在 `auth.login` 响应中出现一次。
+- 凭证是无状态 **HS256 JWT**（载荷含 `iat`、`exp`，单位秒），使用环境变量 `QLWQ_ADMIN_JWT_SECRET` 签名；服务端不保存会话记录，每次请求只做本地签名与过期校验。原始凭证只在 `auth.login` 响应中出现一次。
+- 服务端不提供管理凭证注销；无状态凭证在 `exp` 到期前始终有效，更换 `QLWQ_ADMIN_JWT_SECRET` 会让所有已签发凭证立即失效。
 - 浏览器使用白名单内的 `Origin` 可直接调用：支持 `OPTIONS` 预检并返回 CORS 响应头（不使用 Cookie，也不返回 `Access-Control-Allow-Credentials`）；带 `Origin` 的浏览器请求还必须携带 `X-QLWQ-CSRF: 1`。白名单外的来源返回 `403` 且没有 CORS 头。
 
 ### 动态码规则
@@ -169,7 +171,8 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 
 - `M`（乘数）和 `A`（加数）是两个秘密整数，只配置在 EdgeOne 环境变量中，不写入前端或仓库。
 - `QLWQ_ADMIN_MUL`：`M`，整数 1–99；`QLWQ_ADMIN_ADD`：`A`，整数 0–99。
-- 没有默认值；任一参数未配置或格式不对时，管理接口返回 `503 admin_not_configured`。
+- `QLWQ_ADMIN_JWT_SECRET`：管理凭证 JWT 的 HS256 签名密钥，UTF-8 至少 32 字节，建议用随机长字符串。
+- 没有默认值；动态码参数或 JWT 密钥未配置/格式不对时，管理接口返回 `503 admin_not_configured`。
 - 结果补零为两位字符串（如 `07`），输入 1–2 位数字都会按补零后的两位数比较。
 - 服务端接受**当前分钟和上一分钟**计算出的码，以容忍跨分钟边界和轻微时钟误差。
 - 同一窗口内用过一次后，记录写入 `v1/admin/used/<分钟>/<code 的 SHA-256>`，再次使用该码返回 `403`；即使相邻分钟碰巧算出相同数字，也不会滑到另一个窗口再次通过。
@@ -185,14 +188,15 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 - 站点和代码仓库里不保存 `M`、`A` 的默认值；一旦怀疑泄露，应立即在 EdgeOne 环境变量中更换。
 - 失败锁定会让攻击者可以故意输错几次，使站长在 30 分钟内无法执行管理操作（拒绝服务）。
 - 动态码通过 HTTPS 请求头发送，不会进入 URL；请通过交互输入或环境变量提供，不要写进命令参数或脚本历史。
-- 管理凭证是 256 位随机值，10 分钟内等同于管理员权限；不要写入 URL、日志或公开页面。浏览器页面若存在 XSS，凭证可能被同源脚本读取；建议只保存在内存或短时 `sessionStorage`，页面加载第三方脚本时要谨慎。
+- 管理凭证是签名 JWT，10 分钟内等同于管理员权限；不要写入 URL、日志或公开页面。JWT 载荷只包含 `iat`/`exp`，不包含任何秘密，但拿到完整 token 即可在有效期内调用管理接口。浏览器页面若存在 XSS，凭证可能被同源脚本读取；建议只保存在内存或短时 `sessionStorage`，页面加载第三方脚本时要谨慎。
+- `QLWQ_ADMIN_JWT_SECRET` 泄露等同于可以无限伪造管理员凭证；应使用至少 32 字节的随机值，怀疑泄露时立即更换。更换后旧凭证全部失效。
 
 ### 管理 Web 界面
 
 部署后通过 `https://qlwq.xyz/cloud-admin.html`（或 `https://www.qlwq.xyz/cloud-admin.html`、`https://e.qlwq.xyz/cloud-admin.html`；预览环境为 `https://qlwq7.qlwq.xyz/cloud-admin.html`）访问。页面没有放在大厅入口中，`meta robots` 也标记为不索引。
 
 - 支持创建账号、重置密码（可留空自动生成随机密码）、禁用/启用账号、清空某账号云存档、删除账号；生成的随机密码只显示一次，并提供复制按钮。
-- 进入页面时输入当前两位动态码换取 10 分钟管理凭证；凭证只保存在内存和当前标签页的 `sessionStorage`，关闭标签页或点击“清除凭证”即失效。页面每秒显示剩余时间，到期或服务端返回 `401` 时自动回到验证界面。
+- 进入页面时输入当前两位动态码换取 10 分钟管理凭证；凭证只保存在内存和当前标签页的 `sessionStorage`，关闭标签页或点击“清除凭证”只会清除本地保存的凭证（服务端无状态 JWT 在自然过期前仍有效）。页面每秒显示剩余时间，到期或服务端返回 `401` 时自动回到验证界面。
 - 接口地址选择与 `cloud-save.js` 一致：`qlwq7.qlwq.xyz` 使用同源 `/api/cloud-save-admin`，其他域名使用 `https://e.qlwq.xyz/api/cloud-save-admin`。本地调试可在加载 `cloud-admin.js` 之前设置 `window.QLWQ_CLOUD_ADMIN_API`，并把本地来源加入服务端的 `QLWQ_CLOUD_ALLOWED_ORIGINS`。
 - 所有请求带 `X-QLWQ-CSRF: 1`，不使用 Cookie；页面通过 `textContent` 渲染用户名和错误信息，管理凭证不会写入 URL、日志或页面可见内容。
 - 删除、禁用、清空存档等操作会先弹出确认框；`file://` 直接打开页面时会提示无法调用管理接口。
@@ -262,7 +266,7 @@ const { users } = await adminRequest({ action: 'users.list' }, login.token);
   - `cloud-functions/lib/` 下文件不导出 Handler，只作为辅助模块。
 - `edgeone.json` 在原有 `/*` 缓存规则之后增加 `/api/*` 的 `Cache-Control: no-store`；API 代码自身也会设置 `no-store`，部署后仍需用 `curl -I` 验证最终响应头没有被全局规则覆盖。
 - 生产 CORS 白名单内置 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`；本地开发和预览域名通过 `QLWQ_CLOUD_ALLOWED_ORIGINS`（逗号分隔）追加，不配置时不放行 localhost 或 `https://qlwq7.qlwq.xyz`。
-- 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`；只配在需要的环境中，不提交仓库。用户登录和云存档 API 不依赖这两个变量，但未配置时管理接口不可用。
+- 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`、`QLWQ_ADMIN_JWT_SECRET`；只配在需要的环境中，不提交仓库。`QLWQ_ADMIN_JWT_SECRET` 至少 32 字节。用户登录和云存档 API 不依赖这些变量，但未配置时管理接口不可用。
 - `QLWQ_CLOUD_STORE_NAME` 可选，默认 `qlwq-cloud-save`；名称需匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,62}`，不合法时 API 返回 `503 store_misconfigured`。同一 EdgeOne 项目的 Preview 与 Production 默认共享 Blob，预览若需隔离可配置为 `qlwq-cloud-save-preview`（首次调用自动创建命名空间）。
 - 通过 Git 仓库触发 EdgeOne 构建；直接上传静态文件不会安装 npm 依赖。
 - 默认 Blob 命名空间 `qlwq-cloud-save` 在首次调用 `getStore({ name, consistency: 'strong' })` 时自动创建。
@@ -272,7 +276,7 @@ const { users } = await adminRequest({ action: 'users.list' }, login.token);
 1. 推送 `qlwq-7.0` 分支到 GitHub；在现有项目的 **项目设置 → 环境管理 → 预览** 开启自动部署，或使用部署钩子触发该分支部署。
 2. 构建配置：根目录 `./`、输出目录 `/`、构建命令留空、安装命令 `npm install`，Node.js 20.x 或 22.x。
 3. 在 **预览** 环境变量中配置：
-   - `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`
+   - `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`、`QLWQ_ADMIN_JWT_SECRET`
    - `QLWQ_CLOUD_ALLOWED_ORIGINS=https://qlwq7.qlwq.xyz`
    - 可选 `QLWQ_CLOUD_STORE_NAME=qlwq-cloud-save-preview`
 4. 修改环境变量后重新部署；Preview 环境关联所有未分配到其他环境的非生产分支，域名始终指向该环境最新的成功部署。
@@ -301,7 +305,7 @@ npm install            # 只需要安装 @edgeone/pages-blob
 npm run test:cloud-save
 ```
 
-测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、10 分钟不可续期管理凭证、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口与用户 API 的 CORS/CSRF/Cookie 行为。
+测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、10 分钟不可续期管理凭证（无状态 JWT、篡改/错误密钥/缺失密钥/non-HS256 拒绝）、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口与用户 API 的 CORS/CSRF/Cookie 行为。
 
 ## 已知边界
 
@@ -309,4 +313,4 @@ npm run test:cloud-save
 - 云端不实时同步，只支持手动上传和下载。
 - 站点本身加载的脚本拥有页面执行权限；HttpOnly Cookie 能防止令牌被脚本读取，但不能防御同源脚本恶意操作。
 - `@edgeone/pages-blob@0.0.21` 的 `onlyIfNew` 不被底层可靠执行，因此管理员已用动态码通过“强一致读取 + 随机 nonce 回读确认”标记一次性；顺序重放会失败，但两个完全同时到达的请求仍存在极小竞态，版本冲突检查和管理员失败计数同样不是严格的原子操作。
-- `v1/admin/used/` 标记、过期管理员会话和过期用户会话不会自动批量清理，占用很小；过期管理员凭证在被再次使用时会删除，如需要可在 Blob 控制台或后续加清理任务。管理凭证校验与签发、管理操作本身不是严格事务，并发请求不受额外互斥保护。
+- `v1/admin/used/` 标记和过期用户会话不会自动批量清理，占用很小；管理凭证改为无状态 JWT 后不再产生 `v1/admin/sessions/` 记录。管理动态码失败计数和一次性消费、存档版本冲突检查、管理操作本身仍不是严格事务，并发请求不受额外互斥保护（Blob 的 `onlyIfNew` 不可靠；管理员失败锁定的并发绕过和动态码并发重放仍是已知问题，后续可考虑 EdgeOne PostgreSQL 或平台限流）。

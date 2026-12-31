@@ -58,6 +58,14 @@ export function parseAdminConfig(env = {}) {
   return { mul, add };
 }
 
+export function parseAdminJwtSecret(env = {}) {
+  const raw = env && env.QLWQ_ADMIN_JWT_SECRET;
+  if (raw == null) return null;
+  const secret = String(raw).trim();
+  if (Buffer.byteLength(secret, 'utf8') < 32) return null;
+  return secret;
+}
+
 export function isAllowedOrigin(origin, env = {}) {
   if (!origin) return false;
   if (DEFAULT_ALLOWED_ORIGINS.includes(origin)) return true;

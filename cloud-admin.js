@@ -3,7 +3,7 @@
  * 默认管理接口：qlwq7.qlwq.xyz 使用同源 /api/cloud-save-admin（EdgeOne 预览），
  * 其他域名使用 https://e.qlwq.xyz/api/cloud-save-admin（生产）。
  * 本地调试可在加载本脚本前设置 window.QLWQ_CLOUD_ADMIN_API = 'http://localhost:.../api/cloud-save-admin'。
- * 管理凭证只保存在内存与 sessionStorage，关闭标签页或清除凭证后即失效，不会写入 URL 或日志。
+ * 管理凭证（无状态 JWT）只保存在内存与 sessionStorage，清除后本地不再持有，不会写入 URL 或日志。
  */
 (function(){
   'use strict';

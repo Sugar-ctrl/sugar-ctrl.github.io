@@ -1,4 +1,4 @@
-import { HttpError, parseAdminConfig } from './config.js';
+import { HttpError, parseAdminConfig, parseAdminJwtSecret } from './config.js';
 import {
   ADMIN_FAILURE_WINDOW_MS,
   ADMIN_LOCK_MS,
@@ -19,6 +19,8 @@ import {
   normalizeUsername,
   safeCodeEqual,
   sha256Hex,
+  signAdminJwt,
+  verifyAdminJwt,
   verifyAgainstDummy,
   verifyPassword
 } from './crypto.js';
@@ -29,7 +31,6 @@ const SESSION_PREFIX = 'v1/sessions/';
 const SAVE_PREFIX = 'v1/saves/';
 const ADMIN_GUARD_KEY = 'v1/admin/guard.json';
 const ADMIN_USED_PREFIX = 'v1/admin/used/';
-const ADMIN_SESSION_PREFIX = 'v1/admin/sessions/';
 
 const userKey = username => `${USER_PREFIX}${username}.json`;
 const loginGuardKey = username => `${LOGIN_GUARD_PREFIX}${username}.json`;
@@ -37,7 +38,6 @@ const sessionKey = token => `${SESSION_PREFIX}${sha256Hex(token)}.json`;
 const saveKey = (username, slot) => `${SAVE_PREFIX}${username}/${slot}.json`;
 const userSavesPrefix = username => `${SAVE_PREFIX}${username}/`;
 const adminUsedKey = (windowMinute, code) => `${ADMIN_USED_PREFIX}${windowMinute}/${sha256Hex(code)}`;
-const adminSessionKey = token => `${ADMIN_SESSION_PREFIX}${sha256Hex(token)}.json`;
 
 function iso(ms) {
   return new Date(ms).toISOString();
@@ -390,36 +390,39 @@ export class CloudSaveService {
 
   async issueAdminSession(codeRaw) {
     await this.verifyAdminCode(codeRaw);
+    const secret = parseAdminJwtSecret(this.env);
+    if (!secret) {
+      throw new HttpError(503, 'admin_not_configured', '管理员凭证签名密钥未配置');
+    }
     const nowMs = this.now();
-    const token = newOpaqueToken();
-    const expiresAtMs = nowMs + ADMIN_SESSION_TTL_MS;
-    await this.store.setJSON(adminSessionKey(token), {
-      v: 1,
-      createdAt: iso(nowMs),
-      expiresAt: iso(expiresAtMs)
-    });
+    const issuedAt = Math.floor(nowMs / 1000);
+    const expiresAtSeconds = issuedAt + Math.floor(ADMIN_SESSION_TTL_MS / 1000);
+    const token = signAdminJwt(secret, { iat: issuedAt, exp: expiresAtSeconds });
+    const expiresAtMs = expiresAtSeconds * 1000;
     return {
       token,
       expiresAt: iso(expiresAtMs),
-      expiresIn: Math.floor(ADMIN_SESSION_TTL_MS / 1000)
+      expiresIn: Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000))
     };
   }
 
   async authenticateAdmin(tokenRaw) {
     if (typeof tokenRaw !== 'string') return null;
     const token = tokenRaw.trim();
-    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
+    if (!token || token.length > 2048) return null;
+    if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) return null;
 
-    /* 凭证有效期固定为签发时间 + 10 分钟，校验时绝不刷新或延长。 */
-    const key = adminSessionKey(token);
-    const record = await this.store.get(key, { type: 'json', consistency: 'strong' });
-    if (!record || typeof record !== 'object') return null;
-    const nowMs = this.now();
-    const expiresAtMs = parseTime(record.expiresAt);
-    if (!expiresAtMs || expiresAtMs <= nowMs) {
-      try { await this.store.delete(key); } catch (err) { /* 过期凭证可以稍后清理 */ }
-      return null;
+    const secret = parseAdminJwtSecret(this.env);
+    if (!secret) {
+      throw new HttpError(503, 'admin_not_configured', '管理员校验未配置');
     }
+
+    /* 无状态 HS256 JWT：不写服务端会话，exp 固定为签发时间 + 10 分钟，校验绝不刷新或延长。 */
+    const payload = verifyAdminJwt(token, secret);
+    if (!payload) return null;
+    const nowMs = this.now();
+    const expiresAtMs = payload.exp * 1000;
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) return null;
     return {
       expiresAt: iso(expiresAtMs),
       expiresIn: Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000))

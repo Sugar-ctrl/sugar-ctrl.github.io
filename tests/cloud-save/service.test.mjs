@@ -5,12 +5,16 @@ import { CloudSaveService } from '../../cloud-functions/lib/cloud-save/service.j
 import {
   adminCodeForMinute,
   hashPassword,
-  sha256Hex,
   verifyPassword
 } from '../../cloud-functions/lib/cloud-save/crypto.js';
 import { ADMIN_SESSION_TTL_MS, STORE_NAME, resolveStoreName } from '../../cloud-functions/lib/cloud-save/config.js';
 
-const ENV = { QLWQ_ADMIN_MUL: '7', QLWQ_ADMIN_ADD: '2' };
+const JWT_SECRET = 'test-admin-jwt-secret-0123456789abcdef';
+const ENV = {
+  QLWQ_ADMIN_MUL: '7',
+  QLWQ_ADMIN_ADD: '2',
+  QLWQ_ADMIN_JWT_SECRET: JWT_SECRET
+};
 const BASE_TIME = Date.parse('2026-12-26T10:36:00+08:00');
 const MINUTE = 60 * 1000;
 
@@ -112,11 +116,14 @@ test('admin credential lasts 10 minutes and cannot be renewed', async () => {
   assert.equal(ADMIN_SESSION_TTL_MS, 10 * MINUTE);
   assert.equal(session.expiresIn, 10 * 60);
   assert.equal(session.expiresAt, new Date(BASE_TIME + 10 * MINUTE).toISOString());
-  assert.match(session.token, /^[A-Za-z0-9_-]{32,}$/);
-  // 只存凭证哈希，不把原始凭证写入 Blob
+  assert.match(session.token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  // 无状态 JWT：不写入服务端会话记录，也不把原始凭证写入 Blob
   const keys = Array.from(store.map.keys());
-  assert.ok(keys.some(key => key.startsWith('v1/admin/sessions/')));
+  assert.ok(!keys.some(key => key.startsWith('v1/admin/sessions/')));
   assert.ok(!keys.some(key => key.includes(session.token)));
+  const payload = JSON.parse(Buffer.from(session.token.split('.')[1], 'base64url').toString('utf8'));
+  assert.equal(payload.exp, Math.floor(BASE_TIME / 1000) + 600);
+  assert.equal(payload.iat, Math.floor(BASE_TIME / 1000));
 
   const first = await service.authenticateAdmin(session.token);
   assert.equal(first.expiresAt, session.expiresAt);
@@ -133,11 +140,57 @@ test('admin credential lasts 10 minutes and cannot be renewed', async () => {
 
   nowRef.value = BASE_TIME + 10 * MINUTE;
   assert.equal(await service.authenticateAdmin(session.token), null);
-  // 过期凭证已被清理
-  assert.ok(!Array.from(store.map.keys()).includes(`v1/admin/sessions/${sha256Hex(session.token)}.json`));
 
   assert.equal(await service.authenticateAdmin('short'), null);
   assert.equal(await service.authenticateAdmin(undefined), null);
+});
+
+test('admin JWT rejects tampering, wrong secrets, missing secret and non-HS256 headers', async () => {
+  const nowRef = { value: BASE_TIME };
+  const { service } = makeService(nowRef);
+  const code = adminCodeForMinute(Math.floor(BASE_TIME / MINUTE), { mul: 7, add: 2 });
+  const session = await service.issueAdminSession(code);
+  const [header, payload, signature] = session.token.split('.');
+
+  const forgedPayload = Buffer.from(JSON.stringify({
+    iat: Math.floor(BASE_TIME / 1000),
+    exp: Math.floor(BASE_TIME / 1000) + 3600
+  })).toString('base64url');
+  assert.equal(await service.authenticateAdmin(`${header}.${forgedPayload}.${signature}`), null);
+
+  const forgedHeader = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+  assert.equal(await service.authenticateAdmin(`${forgedHeader}.${payload}.${signature}`), null);
+  assert.equal(await service.authenticateAdmin(`${header}.${payload}.`), null);
+
+  const other = makeService(nowRef, {
+    QLWQ_ADMIN_MUL: '7',
+    QLWQ_ADMIN_ADD: '2',
+    QLWQ_ADMIN_JWT_SECRET: 'another-admin-jwt-secret-0123456789abcdef'
+  });
+  assert.equal(await other.service.authenticateAdmin(session.token), null);
+
+  const missingSecret = makeService(nowRef, { QLWQ_ADMIN_MUL: '7', QLWQ_ADMIN_ADD: '2' });
+  await assert.rejects(
+    () => missingSecret.service.issueAdminSession(
+      adminCodeForMinute(Math.floor(BASE_TIME / MINUTE), { mul: 7, add: 2 })
+    ),
+    err => err.status === 503 && err.code === 'admin_not_configured'
+  );
+  await assert.rejects(
+    () => missingSecret.service.authenticateAdmin(session.token),
+    err => err.status === 503 && err.code === 'admin_not_configured'
+  );
+  const shortSecret = makeService(nowRef, {
+    QLWQ_ADMIN_MUL: '7',
+    QLWQ_ADMIN_ADD: '2',
+    QLWQ_ADMIN_JWT_SECRET: 'too-short'
+  });
+  await assert.rejects(
+    () => shortSecret.service.issueAdminSession(
+      adminCodeForMinute(Math.floor(BASE_TIME / MINUTE), { mul: 7, add: 2 })
+    ),
+    err => err.status === 503 && err.code === 'admin_not_configured'
+  );
 });
 
 test('issuing an admin credential consumes the dynamic code once', async () => {

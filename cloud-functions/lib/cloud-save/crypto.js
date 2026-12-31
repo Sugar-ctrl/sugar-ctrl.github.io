@@ -108,3 +108,57 @@ export function safeCodeEqual(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) return false;
   return crypto.timingSafeEqual(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
 }
+
+function base64urlJson(value) {
+  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+}
+
+function signAdminJwtData(secret, data) {
+  return crypto.createHmac('sha256', secret).update(data).digest('base64url');
+}
+
+export function signAdminJwt(secret, payload) {
+  const header = base64urlJson({ alg: 'HS256', typ: 'JWT' });
+  const body = base64urlJson(payload);
+  const data = `${header}.${body}`;
+  return `${data}.${signAdminJwtData(secret, data)}`;
+}
+
+export function verifyAdminJwt(token, secret) {
+  if (typeof token !== 'string' || !secret) return null;
+  if (token.length > 2048) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  for (const part of parts) {
+    if (!part || !/^[A-Za-z0-9_-]+$/.test(part)) return null;
+  }
+
+  let header;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+  } catch (err) {
+    return null;
+  }
+  if (!header || typeof header !== 'object' || Array.isArray(header) || header.alg !== 'HS256') {
+    return null;
+  }
+
+  const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
+  let actual;
+  try {
+    actual = Buffer.from(parts[2], 'base64url');
+  } catch (err) {
+    return null;
+  }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch (err) {
+    return null;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
+  return payload;
+}
