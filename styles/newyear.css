@@ -1,4 +1,14 @@
 /* 跨年倒计时与新年祝福层 */
+.ny-shade{
+  position:fixed;
+  inset:0;
+  z-index:2147482990;
+  background:#000;
+  opacity:0;
+  pointer-events:none;
+  will-change:opacity;
+}
+
 .ny-countdown{
   position:fixed;
   left:16px;
