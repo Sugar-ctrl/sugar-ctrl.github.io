@@ -1,4 +1,5 @@
 import { HttpError, parseAdminConfig, parseAdminJwtSecret } from './config.js';
+import { createAdminD1Client, parseAdminD1Config } from './admin-d1.js';
 import {
   ADMIN_FAILURE_WINDOW_MS,
   ADMIN_LOCK_MS,
@@ -95,11 +96,20 @@ function stateGame(state) {
 }
 
 export class CloudSaveService {
-  constructor({ store, env = {}, now = Date.now } = {}) {
+  constructor({ store, env = {}, now = Date.now, adminD1 } = {}) {
     if (!store) throw new Error('CloudSaveService requires a store');
     this.store = store;
     this.env = env;
     this.now = now;
+    this._adminD1 = adminD1;
+  }
+
+  getAdminD1() {
+    if (this._adminD1 === undefined) {
+      const config = parseAdminD1Config(this.env);
+      this._adminD1 = config ? createAdminD1Client(config) : null;
+    }
+    return this._adminD1;
   }
 
   async getUser(username) {
@@ -361,21 +371,49 @@ export class CloudSaveService {
     }
 
     const nowMs = this.now();
+    const code = normalizeAdminCode(codeRaw);
+    const currentMinute = Math.floor(nowMs / 60000);
+    let matchedMinute = null;
+    if (code) {
+      for (const minute of [currentMinute, currentMinute - 1]) {
+        const expected = adminCodeForMinute(minute, config);
+        if (expected && safeCodeEqual(code, expected)) {
+          matchedMinute = minute;
+          break;
+        }
+      }
+    }
+
+    const adminD1 = this.getAdminD1();
+    if (adminD1) {
+      const result = await adminD1.verifyCode({
+        nowMs,
+        matchedMinute,
+        codeHash: matchedMinute == null ? null : sha256Hex(code)
+      });
+      if (result && result.status === 'ok') return true;
+      if (result && result.status === 'locked') {
+        const retryAfter = Math.max(1, Number(result.retryAfter) || 1);
+        throw new HttpError(429, 'admin_locked', '动态码失败次数过多，请稍后再试', { retryAfter });
+      }
+      if (result && result.status === 'invalid') {
+        throw new HttpError(403, 'invalid_admin_code', '动态码错误或已失效');
+      }
+      throw new HttpError(503, 'admin_store_unavailable', '管理员校验存储暂时不可用');
+    }
+
     const guard = await this.readAdminGuard();
     if (guard.lockedUntil && guard.lockedUntil > nowMs) {
       const retryAfter = Math.max(1, Math.ceil((guard.lockedUntil - nowMs) / 1000));
       throw new HttpError(429, 'admin_locked', '动态码失败次数过多，请稍后再试', { retryAfter });
     }
 
-    const code = normalizeAdminCode(codeRaw);
     if (!code) {
       await this.recordAdminFailure();
       throw new HttpError(403, 'invalid_admin_code', '动态码错误或已失效');
     }
 
-    const currentMinute = Math.floor(nowMs / 60000);
-    const candidates = [currentMinute, currentMinute - 1];
-    for (const minute of candidates) {
+    for (const minute of [currentMinute, currentMinute - 1]) {
       const expected = adminCodeForMinute(minute, config);
       if (!expected || !safeCodeEqual(code, expected)) continue;
       const fresh = await this.consumeAdminCode(minute, code);

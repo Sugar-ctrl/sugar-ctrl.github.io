@@ -35,7 +35,14 @@ https://e.qlwq.xyz/api/cloud-save/*
        └─ v1/admin/used/<分钟>/<sha256(动态码)>
 ```
 
-管理凭证为无状态 HS256 JWT，不写入 Blob；Blob 中只保留管理员动态码失败计数和已用动态码标记。
+管理凭证为无状态 HS256 JWT，不写入 Blob。管理员动态码的失败计数和已用动态码标记优先放在 Cloudflare D1（免费套餐即可），未配置 D1 时退回 Blob：
+
+```text
+Cloudflare D1（配置 QLWQ_D1_* 时，通过 D1 HTTP API 访问）
+  ├─ qlwq_admin_guard          当前锁定截止时间
+  ├─ qlwq_admin_failures       最近 10 分钟内的失败时间
+  └─ qlwq_admin_used_codes     已用动态码（主键保证一次性）
+```
 
 - 生产 API 部署在 `e.qlwq.xyz`，`qlwq.xyz`、`www.qlwq.xyz`、`e.qlwq.xyz` 都可调用；预览域名 `qlwq7.qlwq.xyz` 调用自身同源的 `/api/cloud-save`。
 - 登录态使用 API 所在域名上的 `HttpOnly; Secure; SameSite=Lax` Cookie（`Path=/api/cloud-save`），不把会话令牌写入 `localStorage`。
@@ -43,7 +50,7 @@ https://e.qlwq.xyz/api/cloud-save/*
 - 预览环境可通过 `QLWQ_CLOUD_STORE_NAME` 使用独立 Blob 命名空间，避免与同项目的生产数据混用。
 - CORS 只允许白名单中的来源，并允许携带 Cookie；不使用通配符。
 - 所有用于修改数据的请求都需要携带自定义请求头 `X-QLWQ-CSRF: 1`；带 `Origin` 的请求必须命中来源白名单。
-- 不依赖数据库，账号、会话和存档都在 Blob 中，读取统一使用 `consistency: 'strong'`。
+- 账号、用户会话和存档在 Blob 中（读取统一使用 `consistency: 'strong'`）；管理员鉴权的原子状态可选放在 Cloudflare D1，未配置数据库时仍可用旧的 Blob 方案（并发下非严格原子）。
 
 ### 代码位置
 
@@ -51,12 +58,13 @@ https://e.qlwq.xyz/api/cloud-save/*
 | --- | --- |
 | `cloud-functions/api/cloud-save/[[default]].js` | 普通用户 API 的 Cloud Function 入口 |
 | `cloud-functions/api/cloud-save-admin.js` | 管理 API 的 Cloud Function 入口 |
-| `cloud-functions/lib/cloud-save/*.js` | 配置、HTTP/CORS、密码与动态码、Blob 业务逻辑 |
+| `cloud-functions/lib/cloud-save/*.js` | 配置、HTTP/CORS、密码与动态码、Blob 业务逻辑、Cloudflare D1 管理员鉴权适配（`admin-d1.js`） |
+| `cloud-functions/sql/admin-d1.sql` | Cloudflare D1（SQLite）管理员鉴权建表脚本 |
 | `cloud-save.js`、`styles/cloud-save.css` | 根壳与 `neo` 共用的浏览器端脚本和样式 |
 | `cloud-admin.html`、`cloud-admin.js`、`styles/cloud-admin.css` | 站长的云存档管理 Web 界面（静态页面，不依赖构建） |
 | `tools/cloud-save-admin.js` | 站长在本机使用的管理命令行工具 |
 | `tests/cloud-save/*.test.mjs` | 使用内存 Blob 替身的 Node 内置测试 |
-| `package.json`、`package-lock.json` | 根级依赖，仅 `@edgeone/pages-blob@0.0.21` |
+| `package.json`、`package-lock.json` | 根级依赖：`@edgeone/pages-blob@0.0.21` |
 
 ## 账号与会话
 
@@ -191,6 +199,31 @@ code = (((日 + 时 + 分) % 100) × M + A) % 100
 - 管理凭证是签名 JWT，10 分钟内等同于管理员权限；不要写入 URL、日志或公开页面。JWT 载荷只包含 `iat`/`exp`，不包含任何秘密，但拿到完整 token 即可在有效期内调用管理接口。浏览器页面若存在 XSS，凭证可能被同源脚本读取；建议只保存在内存或短时 `sessionStorage`，页面加载第三方脚本时要谨慎。
 - `QLWQ_ADMIN_JWT_SECRET` 泄露等同于可以无限伪造管理员凭证；应使用至少 32 字节的随机值，怀疑泄露时立即更换。更换后旧凭证全部失效。
 
+### 管理员动态码原子校验（Cloudflare D1，可选）
+
+Blob 不支持可靠的原子条件写，因此管理员动态码的失败计数/锁定和一码一次在并发下不严格。配置 Cloudflare D1 后，这两件事由 D1 的一个 SQLite 事务完成，不需要额外部署 Worker，直接用 D1 HTTP API：
+
+1. 在 Cloudflare 控制台「存储和数据库 → D1」创建一个数据库（例如 `qlwq-admin-auth`）。免费套餐最多 10 个数据库、每个 500 MB，这个场景只存几行状态，完全够用。
+2. 在数据库控制台执行仓库里的 `cloud-functions/sql/admin-d1.sql`（也可以通过 D1 HTTP API 的 `/query` 端点执行）。它会创建：
+   - `qlwq_admin_guard`：单行 `id=1`，保存 `locked_until` 锁定截止时间（毫秒时间戳，0 表示未锁定）；
+   - `qlwq_admin_failures`：失败时间列表，只保留最近 10 分钟的记录；
+   - `qlwq_admin_used_codes`：`(window_minute, code_hash)` 主键，保存已消费动态码和本次请求的 `claim_id`。
+3. 创建一个专用的 Cloudflare API Token，权限只需「账户 → D1 → 编辑」，不要使用高权限全局 Token；同时记下 32 位 Account ID 和数据库的 Database ID（UUID）。
+4. 在 EdgeOne 生产环境变量中配置三个变量并重新部署：
+   - `QLWQ_D1_ACCOUNT_ID`
+   - `QLWQ_D1_DATABASE_ID`
+   - `QLWQ_D1_API_TOKEN`（只放 EdgeOne 服务端环境变量，不提交仓库、不写进前端）
+5. 预览环境如需使用 D1 原子校验，请创建单独的 D1 数据库并配置独立的三个变量，避免消耗生产动态码或写入生产锁定状态；不配置时预览环境会退回 Blob 方案。
+
+行为约定：
+
+- `QLWQ_D1_ACCOUNT_ID`、`QLWQ_D1_DATABASE_ID`、`QLWQ_D1_API_TOKEN` 都配置且格式正确时使用 D1 路径，不读写 Blob 的 `v1/admin/guard.json` / `v1/admin/used/...`。
+- 三个都未配置时退回旧的 Blob 实现，顺序使用正常，但并发失败计数/一码一次仍有竞态。
+- 只配置其中一部分、ID 格式不对或 Token 为空时，管理校验返回 `503 admin_store_misconfigured`，不会悄悄回退到 Blob。
+- D1 HTTP API 请求失败、返回错误或返回结构不是预期时返回 `503 admin_store_unavailable`。
+- 动态码本身仍在 Node 中计算并用 `safeCodeEqual` 比较；D1 只收到当前毫秒时间、匹配到的分钟、动态码 SHA-256（仅匹配时发送）和随机 `claim_id`，不接触 `QLWQ_ADMIN_MUL`/`QLWQ_ADMIN_ADD`。
+- 一次校验通过 D1 HTTP API 的 `batch` 提交 7 条语句，Cloudflare 会把它们放在同一个 SQLite 事务里顺序执行；D1 的同一个数据库由单个 Durable Object 串行处理请求，`qlwq_admin_used_codes` 的主键冲突由 `INSERT OR IGNORE` 原子决定，因此并发错误码无法绕过锁定，同一个动态码并发提交也只能成功一次。
+
 ### 管理 Web 界面
 
 部署后通过 `https://qlwq.xyz/cloud-admin.html`（或 `https://www.qlwq.xyz/cloud-admin.html`、`https://e.qlwq.xyz/cloud-admin.html`；预览环境为 `https://qlwq7.qlwq.xyz/cloud-admin.html`）访问。页面没有放在大厅入口中，`meta robots` 也标记为不索引。
@@ -267,6 +300,7 @@ const { users } = await adminRequest({ action: 'users.list' }, login.token);
 - `edgeone.json` 在原有 `/*` 缓存规则之后增加 `/api/*` 的 `Cache-Control: no-store`；API 代码自身也会设置 `no-store`，部署后仍需用 `curl -I` 验证最终响应头没有被全局规则覆盖。
 - 生产 CORS 白名单内置 `https://qlwq.xyz`、`https://www.qlwq.xyz`、`https://e.qlwq.xyz`；本地开发和预览域名通过 `QLWQ_CLOUD_ALLOWED_ORIGINS`（逗号分隔）追加，不配置时不放行 localhost 或 `https://qlwq7.qlwq.xyz`。
 - 在 EdgeOne 项目环境变量中至少配置 `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`、`QLWQ_ADMIN_JWT_SECRET`；只配在需要的环境中，不提交仓库。`QLWQ_ADMIN_JWT_SECRET` 至少 32 字节。用户登录和云存档 API 不依赖这些变量，但未配置时管理接口不可用。
+- 可选配置 Cloudflare D1（见“管理员动态码原子校验”）：设置 `QLWQ_D1_ACCOUNT_ID`、`QLWQ_D1_DATABASE_ID`、`QLWQ_D1_API_TOKEN` 三个环境变量，并在 D1 数据库中执行 `cloud-functions/sql/admin-d1.sql`。未配置时管理鉴权仍使用 Blob。
 - `QLWQ_CLOUD_STORE_NAME` 可选，默认 `qlwq-cloud-save`；名称需匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,62}`，不合法时 API 返回 `503 store_misconfigured`。同一 EdgeOne 项目的 Preview 与 Production 默认共享 Blob，预览若需隔离可配置为 `qlwq-cloud-save-preview`（首次调用自动创建命名空间）。
 - 通过 Git 仓库触发 EdgeOne 构建；直接上传静态文件不会安装 npm 依赖。
 - 默认 Blob 命名空间 `qlwq-cloud-save` 在首次调用 `getStore({ name, consistency: 'strong' })` 时自动创建。
@@ -279,6 +313,7 @@ const { users } = await adminRequest({ action: 'users.list' }, login.token);
    - `QLWQ_ADMIN_MUL`、`QLWQ_ADMIN_ADD`、`QLWQ_ADMIN_JWT_SECRET`
    - `QLWQ_CLOUD_ALLOWED_ORIGINS=https://qlwq7.qlwq.xyz`
    - 可选 `QLWQ_CLOUD_STORE_NAME=qlwq-cloud-save-preview`
+   - 可选独立的 `QLWQ_D1_ACCOUNT_ID`、`QLWQ_D1_DATABASE_ID`、`QLWQ_D1_API_TOKEN`（使用单独的预览 D1；不配置则退回 Blob）
 4. 修改环境变量后重新部署；Preview 环境关联所有未分配到其他环境的非生产分支，域名始终指向该环境最新的成功部署。
 5. **域名管理 → 添加自定义域名** 输入 `qlwq7.qlwq.xyz`，完成归属验证后在 DNS 服务商为 `qlwq7` 添加控制台给出的 CNAME；编辑该域名并把关联环境设为 **预览**，申请/配置 HTTPS 证书并开启强制 HTTPS。
 6. 管理工具调用预览接口时覆盖管理地址：
@@ -305,12 +340,14 @@ npm install            # 只需要安装 @edgeone/pages-blob
 npm run test:cloud-save
 ```
 
-测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身，不连接真实 EdgeOne 存储；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、10 分钟不可续期管理凭证（无状态 JWT、篡改/错误密钥/缺失密钥/non-HS256 拒绝）、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口与用户 API 的 CORS/CSRF/Cookie 行为。
+测试使用 `tests/cloud-save/helpers.mjs` 中的内存 Blob 替身、本地假 D1 HTTP API 和 Node 内置 `node:sqlite`（不可用时跳过 SQL 集成用例），不连接真实 EdgeOne 存储或 Cloudflare D1；覆盖密码哈希、登录/锁定、会话失效、管理员动态码时间窗口与重放、失败锁定、并发错误码锁定与并发一码一次、10 分钟不可续期管理凭证（无状态 JWT、篡改/错误密钥/缺失密钥/non-HS256 拒绝）、Cloudflare D1 管理员批量 SQL 的调用参数/结果映射/错误处理/配置不完整拒绝、存档版本冲突/大小/槽位校验、store 名称配置、浏览器端默认 API 地址选择（含 `qlwq7.qlwq.xyz` 同源）、管理接口与用户 API 的 CORS/CSRF/Cookie 行为。
 
 ## 已知边界
 
 - 云存档内容在 Blob 中是明文，站长在技术上可以查看，不做端到端加密。
 - 云端不实时同步，只支持手动上传和下载。
 - 站点本身加载的脚本拥有页面执行权限；HttpOnly Cookie 能防止令牌被脚本读取，但不能防御同源脚本恶意操作。
-- `@edgeone/pages-blob@0.0.21` 的 `onlyIfNew` 不被底层可靠执行，因此管理员已用动态码通过“强一致读取 + 随机 nonce 回读确认”标记一次性；顺序重放会失败，但两个完全同时到达的请求仍存在极小竞态，版本冲突检查和管理员失败计数同样不是严格的原子操作。
-- `v1/admin/used/` 标记和过期用户会话不会自动批量清理，占用很小；管理凭证改为无状态 JWT 后不再产生 `v1/admin/sessions/` 记录。管理动态码失败计数和一次性消费、存档版本冲突检查、管理操作本身仍不是严格事务，并发请求不受额外互斥保护（Blob 的 `onlyIfNew` 不可靠；管理员失败锁定的并发绕过和动态码并发重放仍是已知问题，后续可考虑 EdgeOne PostgreSQL 或平台限流）。
+- 配置 `QLWQ_D1_ACCOUNT_ID`/`QLWQ_D1_DATABASE_ID`/`QLWQ_D1_API_TOKEN` 并执行 `admin-d1.sql` 后，管理员动态码的失败锁定与一码一次由 D1 的单事务 batch、主键约束和单数据库串行写入保证原子性；未配置时退回 Blob，`@edgeone/pages-blob@0.0.21` 的 `onlyIfNew` 不可靠，仍沿用“强一致读取 + 随机 nonce 回读确认”方案，并发下失败计数和一码一次不是严格原子的。
+- 管理凭证为无状态 JWT，不产生 `v1/admin/sessions/` 记录；D1 路径每次校验都会清理 10 分钟前的失败记录和 24 小时前的 `qlwq_admin_used_codes`。Blob 回退路径的 `v1/admin/used/` 标记和过期用户会话不会自动批量清理，占用很小。
+- 存档版本冲突检查（`putSave` 读现有 rev 再写）、用户登录失败计数、管理员对用户记录的读改写等仍不是严格事务，并发请求不受额外互斥保护；当前有意不迁移到 D1，后续如有需要再迁移。
+- D1 免费套餐限制为每天 500 万行读取、10 万行写入、账号总存储 5 GB（单个数据库最大 500 MB）；当前管理鉴权只在管理员输入动态码时调用 D1，每次只读写寥寥几行，用量极小。若 D1 不可用（包括免费额度耗尽），管理登录会返回 `503 admin_store_unavailable`，不会静默退回 Blob 或绕过锁定。
