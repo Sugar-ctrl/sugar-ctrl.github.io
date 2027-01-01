@@ -78,12 +78,12 @@ QileDLC.registerPack({
 /* DSICE 外链 DLC：以 iframe 载入 dsice.qlwq.xyz */
 QileDLC.registerPack({
   id: 'dsice',
-  name: 'DSICE',
+  name: '鱼乐无穷',
   icon: '🧊',
   saveable: false,
   games: [
     { id: 'dsice_app', name: 'Pixel Runner', icon: '🧊', sub: '沙海最后一枚冰 · dsice.qlwq.xyz/dsice/', frame: 'https://dsice.qlwq.xyz/dsice/' },
     { id: 'pucky_app', name: '酒鬼女神的酒诡', icon: '🍷', sub: '万魔殿夜酌 · dsice.qlwq.xyz/pukey-goddess/', frame: 'https://dsice.qlwq.xyz/pukey-goddess/' },
-    { id: 'lilac_app', name: 'LILAC CISTERN', icon: '💀', sub: '氯池病栋 · dsice.qlwq.xyz/lilac-cistern/', frame: 'https://dsice.qlwq.xyz/lilac-cistern/' }
+    { id: 'lilac_app', name: 'LILAC CISTERN', icon: '📷', sub: '氯池病栋 · dsice.qlwq.xyz/lilac-cistern/', frame: 'https://dsice.qlwq.xyz/lilac-cistern/' }
   ]
 });
