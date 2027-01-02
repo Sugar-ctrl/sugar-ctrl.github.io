@@ -476,6 +476,34 @@
     updateSaveControls();
   }
 
+  /* ---------- 流量统计（GoatCounter） ---------- */
+  const analyticsQueue = [];
+  let analyticsTimer = null;
+
+  function flushAnalytics(){
+    if (!window.goatcounter || typeof window.goatcounter.count !== 'function') return false;
+    while (analyticsQueue.length) window.goatcounter.count(analyticsQueue.shift());
+    return true;
+  }
+
+  function trackPage(path, title){
+    if (location.protocol === 'file:') return;
+    analyticsQueue.push({ path: path, title: title || '' });
+    if (flushAnalytics() || analyticsTimer) return;
+    let tries = 0;
+    analyticsTimer = setInterval(() => {
+      if (flushAnalytics() || ++tries >= 50) {
+        clearInterval(analyticsTimer);
+        analyticsTimer = null;
+        if (tries >= 50) analyticsQueue.length = 0;
+      }
+    }, 100);
+  }
+
+  function trackGame(g){
+    trackPage('/games/' + g.id, g.name || g.id);
+  }
+
   async function route(){
     const id = getRoute();
 
@@ -489,6 +517,7 @@
         goHome();
         return;
       }
+      trackGame(g);
       showGame(g);
       if (g.frame) { mountFrameGame(g, 'dlc_' + g.id); return; }
       await loadDlcGame(g);
@@ -496,7 +525,8 @@
     }
 
     const g = findBase(id);
-    if (!id || !g) { showHall(); return; }
+    if (!id || !g) { trackPage('/', document.title); showHall(); return; }
+    trackGame(g);
     showGame(g);
     if (g.frame) { mountFrameGame(g, g.id); return; }
     await loadBaseGame(g);
