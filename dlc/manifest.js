@@ -87,3 +87,18 @@ QileDLC.registerPack({
     { id: 'lilac_app', name: 'LILAC CISTERN', icon: '📷', sub: '氯池病栋 · dsice.qlwq.xyz/lilac-cistern/', frame: 'https://dsice.qlwq.xyz/lilac-cistern/' }
   ]
 });
+
+QileDLC.registerPack({
+  id: 'ai_games',
+  name: 'AI 游戏 —— ⚠️不保证稳定性与质量',
+  icon: '🎲',
+  saveable: false,
+  games: [
+    { id: 'echo_lighthouse', name: '回声灯塔', icon: '🕯️', sub: '光与回声的雾夜守灯', frame: 'https://ai-game.qlwq.xyz/echo_lighthouse/' },
+    { id: 'star_port', name: '星港引航员', icon: '⚓', sub: '惯性靠港 · 十关引航', frame: 'https://ai-game.qlwq.xyz/star_port/' },
+    { id: 'mars_spud', name: '火星土豆', icon: '🥔', sub: '萤田站十日驻守，吃还是种', frame: 'https://ai-game.qlwq.xyz/mars_spud/' },
+    { id: 'dark_tide_fisher', name: '暗潮渔夫', icon: '🎣', sub: '黑潮里钓起不该存在的东西', frame: 'https://ai-game.qlwq.xyz/dark_tide_fisher/' },
+    { id: 'ant_colony', name: '蚁国筑巢', icon: '🐜', sub: '十天内把蚁巢撑到能越冬', frame: 'https://ai-game.qlwq.xyz/ant_colony/' }
+  ]
+});
+
