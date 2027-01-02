@@ -15,7 +15,7 @@
 (function(){
   const CHANNEL = 'qlwq-save';
   const VERSION = 1;
-  const DEFAULT_PARENTS = ['https://qlwq.xyz', 'https://www.qlwq.xyz', 'https://e.qlwq.xyz'];
+  const DEFAULT_PARENTS = ['https://e.qlwq.xyz', 'https://qlwq7.qlwq.xyz'];
   const DEV_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 
   let handlers = null;
