@@ -894,12 +894,7 @@
   };
 
   async function collectCloudState(){
-    const state = currentState();
-    if (!state) {
-      alert(currentInstance ? '当前状态无法保存（如升变中）' : '当前没有正在进行的棋局');
-      return null;
-    }
-    return state;
+    return collectCurrentState();
   }
 
   if (cloudSave) {
