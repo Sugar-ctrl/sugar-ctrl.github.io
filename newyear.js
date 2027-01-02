@@ -1,11 +1,11 @@
-/* 跨年倒计时与烟花特效（烟花由 vendor/fluri-fireworks.js 提供） */
+/* 农历新年倒计时与烟花特效（烟花由 vendor/fluri-fireworks.js 提供） */
 (function(){
   const STORAGE_KEY = 'qile_fireworks';
   const GREET_KEY = 'qile_newyear_greeted';
   const btn = document.getElementById('fireworksBtn');
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* 跨年时间轴（相对零点，单位毫秒） */
+  /* 农历新年时间轴（相对零点，单位毫秒） */
   const EVENT_START = -30000;   // -30s 开始全屏倒数与增强
   const EVENT_JUMP = -3000;     // -3s 烟花量断层式增加
   const EVENT_PEAK_END = 3000;  // +3s 后开始逐渐回落
@@ -133,15 +133,37 @@
     return pad(h) + ':' + pad(m) + ':' + pad(s);
   }
 
-  /* 返回当前对应的跨年信息；t 为相对零点的毫秒数（零点前为负） */
+  /* 农历新年（正月初一）对应的公历月日；表外年份退回 2 月 1 日 */
+  const LUNAR_NEW_YEAR = {
+    2020: [1, 25], 2021: [2, 12], 2022: [2, 1], 2023: [1, 22],
+    2024: [2, 10], 2025: [1, 29], 2026: [2, 17], 2027: [2, 6],
+    2028: [1, 26], 2029: [2, 13], 2030: [2, 3], 2031: [1, 23],
+    2032: [2, 11], 2033: [1, 31], 2034: [2, 19], 2035: [2, 8],
+    2036: [1, 28], 2037: [2, 15], 2038: [2, 4], 2039: [1, 24],
+    2040: [2, 12], 2041: [2, 1], 2042: [1, 22], 2043: [2, 10],
+    2044: [1, 30], 2045: [2, 17], 2046: [2, 6], 2047: [1, 26],
+    2048: [2, 14], 2049: [2, 2], 2050: [1, 23], 2051: [2, 11],
+    2052: [2, 1], 2053: [2, 19], 2054: [2, 8], 2055: [1, 28],
+    2056: [2, 15], 2057: [2, 4], 2058: [1, 24], 2059: [2, 12],
+    2060: [2, 2]
+  };
+  function lunarNewYearAt(year){
+    const md = LUNAR_NEW_YEAR[year] || [2, 1];
+    return new Date(year, md[0] - 1, md[1], 0, 0, 0, 0);
+  }
+
+  /* 返回当前对应的农历新年信息；t 为相对零点的毫秒数（零点前为负） */
   function getState(now){
     const y = now.getFullYear();
-    const jan1 = new Date(y, 0, 1, 0, 0, 0, 0);
-    const since = now.getTime() - jan1.getTime();
+    const at = lunarNewYearAt(y);
+    const since = now.getTime() - at.getTime();
     if (since >= 0 && since < 86400000) {
-      return { year: y, at: jan1, t: since, celebrating: true };
+      return { year: y, at: at, t: since, celebrating: true };
     }
-    const next = new Date(y + 1, 0, 1, 0, 0, 0, 0);
+    if (since < 0) {
+      return { year: y, at: at, t: since, celebrating: false };
+    }
+    const next = lunarNewYearAt(y + 1);
     return { year: y + 1, at: next, t: now.getTime() - next.getTime(), celebrating: false };
   }
 
@@ -244,7 +266,7 @@
     }
 
     const remain = -t;
-    const text = '🎆 距 ' + st.year + ' 还有 ' + formatRemain(remain);
+    const text = '🎆 距 ' + st.year + ' 农历新年还有 ' + formatRemain(remain);
     if (text !== lastText) {
       lastText = text;
       pill.textContent = text;
